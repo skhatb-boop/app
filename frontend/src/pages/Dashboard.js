@@ -38,6 +38,21 @@ export default function Dashboard() {
         <div className="text-muted-foreground">جاري التحميل...</div>
       ) : (
         <>
+          <section className="bg-gradient-to-l from-[hsl(160_30%_25%)] to-[hsl(160_40%_35%)] text-white rounded-2xl p-8 lg:p-10 shadow-lg" data-testid="hero-balance">
+            <div className="flex items-center justify-between flex-wrap gap-4">
+              <div>
+                <div className="text-sm uppercase tracking-widest text-white/70 mb-2">الرصيد المتوفر في الصندوق</div>
+                <div className="text-5xl lg:text-6xl font-bold font-heading">{fmtUSD(s.available_balance)}</div>
+                <div className="text-sm text-white/80 mt-3">
+                  من إجمالي مساهمات {fmtUSD(s.total_contributions)} • قروض غير مسددة {fmtUSD(s.outstanding)}
+                </div>
+              </div>
+              <div className="w-20 h-20 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center">
+                <Wallet className="w-10 h-10" />
+              </div>
+            </div>
+          </section>
+
           <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             <KPI icon={Wallet} label="الرصيد المتاح" value={fmtUSD(s.available_balance)} tone="success" testid="kpi-balance" />
             <KPI icon={BadgeDollarSign} label="إجمالي المساهمات" value={fmtUSD(s.total_contributions)} testid="kpi-contributions" />
