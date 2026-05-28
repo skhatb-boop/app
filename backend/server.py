@@ -444,40 +444,39 @@ def compute_loan_meta(loan: dict):
     installment = float(loan.get("monthly_installment", 0))
     paid = sum(float(p.get("amount", 0)) for p in loan.get("payments", []))
     remaining = max(total - paid, 0)
-    # If no installment defined, skip late calculation
-    if installment <= 0:
-        status = "closed" if remaining <= 0.0001 else "active"
-        return {
-            "paid_amount": round(paid, 2), "remaining_amount": round(remaining, 2),
-            "total_months": 0, "months_elapsed": 0, "months_paid_equiv": 0,
-            "expected_paid": 0, "late_amount": 0, "is_late": False, "status": status,
-        }
-    total_months = max(int((total + installment - 0.0001) // installment), 1)
-    months_paid_equiv = paid / installment if installment else 0
-    # months elapsed since start
-    start = parse_iso(loan.get("start_date"))
-    today = datetime.now(timezone.utc)
-    if start:
-        if start.tzinfo is None:
-            start = start.replace(tzinfo=timezone.utc)
-        months_elapsed = (today.year - start.year) * 12 + (today.month - start.month)
-        if today.day >= start.day:
-            months_elapsed += 1  # current month due
-        months_elapsed = max(months_elapsed, 0)
-    else:
-        months_elapsed = 0
-    expected_paid = min(months_elapsed * installment, total)
-    late_amount = max(expected_paid - paid, 0)
-    is_late = late_amount > 0 and remaining > 0
     status = "closed" if remaining <= 0.0001 else "active"
+
+    # Late = no payment recorded in the current month (only if loan active)
+    today = datetime.now(timezone.utc)
+    paid_this_month = 0.0
+    for p in loan.get("payments", []):
+        pd = parse_iso(p.get("date"))
+        if pd:
+            if pd.tzinfo is None: pd = pd.replace(tzinfo=timezone.utc)
+            if pd.year == today.year and pd.month == today.month:
+                paid_this_month += float(p.get("amount", 0))
+
+    # Only consider late if loan started before current month
+    start = parse_iso(loan.get("start_date"))
+    started_before_now = True
+    if start:
+        if start.tzinfo is None: start = start.replace(tzinfo=timezone.utc)
+        started_before_now = (start.year, start.month) <= (today.year, today.month)
+
+    is_late = status == "active" and started_before_now and paid_this_month <= 0
+    months_elapsed = 0
+    if start:
+        months_elapsed = max((today.year - start.year) * 12 + (today.month - start.month), 0)
+
     return {
         "paid_amount": round(paid, 2),
         "remaining_amount": round(remaining, 2),
-        "total_months": total_months,
+        "total_months": max(int((total + max(installment,1) - 0.0001) // max(installment,1)), 1) if installment > 0 else 0,
         "months_elapsed": months_elapsed,
-        "months_paid_equiv": round(months_paid_equiv, 2),
-        "expected_paid": round(expected_paid, 2),
-        "late_amount": round(late_amount, 2),
+        "months_paid_equiv": round(paid / installment, 2) if installment > 0 else 0,
+        "expected_paid": round(min(months_elapsed * installment, total), 2) if installment > 0 else 0,
+        "late_amount": round(installment, 2) if is_late and installment > 0 else (round(remaining, 2) if is_late else 0),
+        "paid_this_month": round(paid_this_month, 2),
         "is_late": is_late,
         "status": status,
     }
