@@ -23,7 +23,7 @@ export default function Loans() {
   const [selected, setSelected] = useState(null);
 
   const today = new Date().toISOString().slice(0, 10);
-  const [form, setForm] = useState({ borrower_name: "", phone: "", total_amount: "", monthly_installment: "", start_date: today, notes: "", contributor_id: "" });
+  const [form, setForm] = useState({ borrower_name: "", phone: "", total_amount: "", monthly_installment: "", start_date: today, notes: "", contributor_id: "", already_paid: "" });
   const [contributors, setContributors] = useState([]);
   const [editForm, setEditForm] = useState({});
   const [payment, setPayment] = useState({ amount: "", note: "" });
@@ -72,10 +72,11 @@ export default function Loans() {
         ...form,
         total_amount: parseFloat(form.total_amount),
         monthly_installment: parseFloat(form.monthly_installment),
+        already_paid: parseFloat(form.already_paid || 0),
         contributor_id: form.contributor_id || null,
       });
       toast.success("تمت إضافة القرض");
-      setForm({ borrower_name: "", phone: "", total_amount: "", monthly_installment: "", start_date: today, notes: "", contributor_id: "" });
+      setForm({ borrower_name: "", phone: "", total_amount: "", monthly_installment: "", start_date: today, notes: "", contributor_id: "", already_paid: "" });
       setOpen(false);
       load();
     } catch (err) { toast.error(err.response?.data?.detail || "خطأ"); }
@@ -167,6 +168,12 @@ export default function Loans() {
               </div>
               <div><Label>تاريخ بدء القرض</Label>
                 <Input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} required data-testid="input-loan-startdate" />
+              </div>
+              <div><Label>المسدد سابقاً ($) - للقروض القديمة فقط</Label>
+                <Input type="number" step="0.01" value={form.already_paid} onChange={(e) => setForm({ ...form, already_paid: e.target.value })} placeholder="اتركه فارغاً للقروض الجديدة" data-testid="input-loan-already-paid" />
+                {form.total_amount && form.already_paid && (
+                  <div className="text-xs text-muted-foreground mt-1">المتبقي: <span className="font-bold text-primary">{(parseFloat(form.total_amount) - parseFloat(form.already_paid || 0)).toFixed(2)} $</span></div>
+                )}
               </div>
               <div><Label>ملاحظات</Label>
                 <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />

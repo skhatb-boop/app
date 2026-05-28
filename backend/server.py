@@ -89,6 +89,7 @@ class LoanCreate(BaseModel):
     start_date: str  # ISO
     notes: Optional[str] = ""
     contributor_id: Optional[str] = None
+    already_paid: Optional[float] = 0  # مدفوعات سابقة (للقروض القديمة)
 
 
 class LoanUpdate(BaseModel):
@@ -423,7 +424,12 @@ async def create_loan(payload: LoanCreate, user=Depends(get_current_user)):
         "start_date": payload.start_date,
         "notes": payload.notes or "",
         "contributor_id": payload.contributor_id or None,
-        "payments": [],
+        "payments": ([{
+            "id": uuid.uuid4().hex[:10],
+            "amount": float(payload.already_paid),
+            "date": payload.start_date,
+            "note": "مدفوعات سابقة (قرض قديم)",
+        }] if payload.already_paid and float(payload.already_paid) > 0 else []),
         "status": "active",
         "created_at": now_iso(),
     }
