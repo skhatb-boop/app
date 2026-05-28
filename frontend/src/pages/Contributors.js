@@ -46,6 +46,13 @@ export default function Contributors() {
   };
   useEffect(() => { load(); }, []);
 
+  const [search, setSearch] = useState("");
+  const filteredItems = items.filter((c) =>
+    !search ||
+    c.name?.toLowerCase().includes(search.toLowerCase()) ||
+    (c.phone || "").includes(search)
+  );
+
   const createContributor = async (e) => {
     e.preventDefault();
     if (!form.name || !form.initial_amount) return toast.error("الاسم والمبلغ مطلوبان");
@@ -138,6 +145,11 @@ export default function Contributors() {
         </Dialog>
       </header>
 
+      <div className="flex gap-3 items-center">
+        <Input placeholder="بحث بالاسم أو الهاتف..." value={search} onChange={(e)=>setSearch(e.target.value)} className="max-w-sm" data-testid="input-search-contributors" />
+        <span className="text-sm text-muted-foreground">{filteredItems.length} / {items.length}</span>
+      </div>
+
       <div className="bg-card border border-border rounded-xl overflow-hidden">
         <Table>
           <TableHeader>
@@ -151,9 +163,9 @@ export default function Contributors() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {items.length === 0 ? (
-              <TableRow><TableCell colSpan={6} className="text-center py-12 text-muted-foreground">لا يوجد مساهمون بعد</TableCell></TableRow>
-            ) : items.map((c) => (
+            {filteredItems.length === 0 ? (
+              <TableRow><TableCell colSpan={6} className="text-center py-12 text-muted-foreground">لا توجد نتائج</TableCell></TableRow>
+            ) : filteredItems.map((c) => (
               <TableRow key={c.contributor_id} className="cursor-pointer hover:bg-secondary/30"
                 onClick={() => { setSelected(c); setDetailOpen(true); }}
                 data-testid={`row-contributor-${c.contributor_id}`}>

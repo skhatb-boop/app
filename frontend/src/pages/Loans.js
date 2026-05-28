@@ -54,6 +54,15 @@ export default function Loans() {
     api.get("/contributors").then((r) => setContributors(r.data)).catch(() => {});
   }, []);
 
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const filteredLoans = items.filter((l) => {
+    const q = search.toLowerCase();
+    const matchQ = !q || l.borrower_name?.toLowerCase().includes(q) || (l.phone||"").includes(search) || (l.contributor_name||"").toLowerCase().includes(q);
+    const matchS = statusFilter === "all" || (statusFilter === "late" ? l.is_late : statusFilter === "closed" ? l.status === "closed" : (l.status === "active" && !l.is_late));
+    return matchQ && matchS;
+  });
+
   const create = async (e) => {
     e.preventDefault();
     if (!form.borrower_name || !form.total_amount || !form.monthly_installment) return toast.error("املأ الحقول المطلوبة");
@@ -167,6 +176,16 @@ export default function Loans() {
         </Dialog>
       </header>
 
+      <div className="flex flex-wrap gap-3 items-center">
+        <Input placeholder="بحث بالاسم أو الهاتف..." value={search} onChange={(e)=>setSearch(e.target.value)} className="max-w-sm" data-testid="input-search-loans" />
+        <div className="flex gap-1">
+          {[["all","الكل"],["active","نشط"],["late","متأخر"],["closed","منتهي"]].map(([v,l])=>(
+            <button key={v} onClick={()=>setStatusFilter(v)} className={`px-3 py-1.5 rounded-md text-sm border ${statusFilter===v?"bg-primary text-primary-foreground border-primary":"border-border hover:bg-secondary"}`} data-testid={`filter-loan-${v}`}>{l}</button>
+          ))}
+        </div>
+        <span className="text-sm text-muted-foreground">{filteredLoans.length} / {items.length}</span>
+      </div>
+
       <div className="bg-card border border-border rounded-xl overflow-hidden">
         <Table>
           <TableHeader>
@@ -184,7 +203,9 @@ export default function Loans() {
           <TableBody>
             {items.length === 0 ? (
               <TableRow><TableCell colSpan={8} className="text-center py-12 text-muted-foreground">لا توجد قروض بعد</TableCell></TableRow>
-            ) : items.map((l) => {
+            ) : filteredLoans.length === 0 ? (
+              <TableRow><TableCell colSpan={8} className="text-center py-12 text-muted-foreground">لا توجد نتائج مطابقة</TableCell></TableRow>
+            ) : filteredLoans.map((l) => {
               const pct = l.total_amount > 0 ? (l.paid_amount / l.total_amount) * 100 : 0;
               return (
                 <TableRow key={l.loan_id} className="cursor-pointer hover:bg-secondary/30"

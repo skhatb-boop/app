@@ -71,6 +71,10 @@ export default function Dashboard() {
           </section>
         </>
       )}
+
+      <footer className="pt-8 text-center text-sm text-muted-foreground border-t border-border mt-8">
+        تصميم وتطوير: <span className="font-bold text-primary">سليمان خطيب</span> • صندوق الخطيب للقروض المستردة © 2024
+      </footer>
     </div>
   );
 }

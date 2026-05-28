@@ -31,6 +31,13 @@ class AdminLoginIn(BaseModel):
     password: str
 
 
+class UserCreateIn(BaseModel):
+    email: str
+    password: str
+    name: Optional[str] = ""
+    is_admin: Optional[bool] = False
+
+
 class ContributorCreate(BaseModel):
     name: str
     phone: Optional[str] = ""
@@ -649,6 +656,64 @@ async def root():
 async def get_audit(limit: int = 200, user=Depends(get_current_user)):
     items = await db.audit_logs.find({}, {"_id": 0}).sort("timestamp", -1).to_list(limit)
     return items
+
+
+@api_router.get("/users")
+async def list_users(user=Depends(get_current_user)):
+    if not user.get("is_admin"):
+        raise HTTPException(403, "صلاحيات مسؤول مطلوبة")
+    items = await db.users.find({}, {"_id": 0, "password_hash": 0}).to_list(200)
+    return items
+
+
+@api_router.post("/users")
+async def create_user(payload: UserCreateIn, user=Depends(get_current_user)):
+    if not user.get("is_admin"):
+        raise HTTPException(403, "صلاحيات مسؤول مطلوبة")
+    email = payload.email.lower().strip()
+    existing = await db.users.find_one({"email": email}, {"_id": 0})
+    if existing:
+        raise HTTPException(400, "البريد الإلكتروني مستخدم")
+    pwd_hash = bcrypt.hashpw(payload.password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+    user_id = f"user_{uuid.uuid4().hex[:12]}"
+    await db.users.insert_one({
+        "user_id": user_id, "email": email, "name": payload.name or email,
+        "picture": "", "password_hash": pwd_hash, "is_admin": bool(payload.is_admin),
+        "created_at": now_iso(),
+    })
+    await audit(user, "create", "user", user_id, {"email": email, "is_admin": payload.is_admin})
+    return {"user_id": user_id, "email": email, "name": payload.name, "is_admin": payload.is_admin}
+
+
+@api_router.delete("/users/{uid}")
+async def delete_user(uid: str, user=Depends(get_current_user)):
+    if not user.get("is_admin"):
+        raise HTTPException(403, "صلاحيات مسؤول مطلوبة")
+    if uid == user.get("user_id"):
+        raise HTTPException(400, "لا يمكن حذف حسابك الحالي")
+    res = await db.users.delete_one({"user_id": uid})
+    if res.deleted_count == 0:
+        raise HTTPException(404, "غير موجود")
+    await db.user_sessions.delete_many({"user_id": uid})
+    await audit(user, "delete", "user", uid, {})
+    return {"ok": True}
+
+
+@api_router.get("/backup")
+async def backup_db(user=Depends(get_current_user)):
+    """Download full database as JSON for backup."""
+    if not user.get("is_admin"):
+        raise HTTPException(403, "صلاحيات مسؤول مطلوبة")
+    contributors = await db.contributors.find({}, {"_id": 0}).to_list(5000)
+    loans = await db.loans.find({}, {"_id": 0}).to_list(5000)
+    audits = await db.audit_logs.find({}, {"_id": 0}).to_list(5000)
+    return {
+        "fund_name": "صندوق الخطيب للقروض المستردة",
+        "backup_date": now_iso(),
+        "contributors": contributors,
+        "loans": loans,
+        "audit_logs": audits,
+    }
 
 
 @api_router.get("/reports/yearly")
