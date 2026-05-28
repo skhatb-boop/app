@@ -1,0 +1,276 @@
+import { useEffect, useState } from "react";
+import { api, fmtUSD, fmtDate } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { toast } from "sonner";
+import { Plus, Pencil, Trash2, DollarSign, X } from "lucide-react";
+
+export default function Loans() {
+  const [items, setItems] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [payOpen, setPayOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [selected, setSelected] = useState(null);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const [form, setForm] = useState({ borrower_name: "", phone: "", total_amount: "", monthly_installment: "", start_date: today, notes: "" });
+  const [editForm, setEditForm] = useState({});
+  const [payment, setPayment] = useState({ amount: "", note: "" });
+
+  const load = async () => {
+    const r = await api.get("/loans");
+    setItems(r.data);
+  };
+  useEffect(() => { load(); }, []);
+
+  const create = async (e) => {
+    e.preventDefault();
+    if (!form.borrower_name || !form.total_amount || !form.monthly_installment) return toast.error("املأ الحقول المطلوبة");
+    try {
+      await api.post("/loans", {
+        ...form,
+        total_amount: parseFloat(form.total_amount),
+        monthly_installment: parseFloat(form.monthly_installment),
+      });
+      toast.success("تمت إضافة القرض");
+      setForm({ borrower_name: "", phone: "", total_amount: "", monthly_installment: "", start_date: today, notes: "" });
+      setOpen(false);
+      load();
+    } catch (err) { toast.error(err.response?.data?.detail || "خطأ"); }
+  };
+
+  const update = async (e) => {
+    e.preventDefault();
+    const payload = { ...editForm };
+    if (payload.total_amount !== undefined) payload.total_amount = parseFloat(payload.total_amount);
+    if (payload.monthly_installment !== undefined) payload.monthly_installment = parseFloat(payload.monthly_installment);
+    await api.patch(`/loans/${selected.loan_id}`, payload);
+    toast.success("تم التحديث");
+    setEditOpen(false);
+    load();
+  };
+
+  const pay = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post(`/loans/${selected.loan_id}/payments`, {
+        loan_id: selected.loan_id,
+        amount: parseFloat(payment.amount),
+        note: payment.note,
+      });
+      toast.success("تم تسجيل الدفعة");
+      setPayment({ amount: "", note: "" });
+      setPayOpen(false);
+      const r = await api.get(`/loans/${selected.loan_id}`);
+      setSelected(r.data);
+      load();
+    } catch (err) { toast.error(err.response?.data?.detail || "خطأ"); }
+  };
+
+  const remove = async (id) => {
+    if (!window.confirm("حذف هذا القرض؟")) return;
+    await api.delete(`/loans/${id}`);
+    toast.success("تم الحذف");
+    load();
+  };
+
+  const removePay = async (pid) => {
+    if (!window.confirm("حذف هذه الدفعة؟")) return;
+    await api.delete(`/loans/${selected.loan_id}/payments/${pid}`);
+    const r = await api.get(`/loans/${selected.loan_id}`);
+    setSelected(r.data);
+    load();
+  };
+
+  return (
+    <div className="p-8 lg:p-10 space-y-6" data-testid="loans-page">
+      <header className="flex items-center justify-between flex-wrap gap-4">
+        <div>
+          <h1 className="text-4xl font-bold font-heading tracking-tight mb-2">القروض</h1>
+          <p className="text-muted-foreground">إدارة القروض وتسجيل التسديدات الشهرية</p>
+        </div>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild>
+            <Button data-testid="btn-add-loan"><Plus className="w-4 h-4 ms-2" />قرض جديد</Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader><DialogTitle>إضافة قرض جديد</DialogTitle></DialogHeader>
+            <form onSubmit={create} className="space-y-4">
+              <div><Label>اسم المقترض</Label>
+                <Input value={form.borrower_name} onChange={(e) => setForm({ ...form, borrower_name: e.target.value })} required data-testid="input-loan-borrower" />
+              </div>
+              <div><Label>الهاتف</Label>
+                <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div><Label>المبلغ الكلي ($)</Label>
+                  <Input type="number" step="0.01" value={form.total_amount} onChange={(e) => setForm({ ...form, total_amount: e.target.value })} required data-testid="input-loan-total" />
+                </div>
+                <div><Label>القسط الشهري ($)</Label>
+                  <Input type="number" step="0.01" value={form.monthly_installment} onChange={(e) => setForm({ ...form, monthly_installment: e.target.value })} required data-testid="input-loan-installment" />
+                </div>
+              </div>
+              <div><Label>تاريخ بدء القرض</Label>
+                <Input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} required data-testid="input-loan-startdate" />
+              </div>
+              <div><Label>ملاحظات</Label>
+                <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+              </div>
+              <DialogFooter><Button type="submit" data-testid="btn-submit-loan">حفظ القرض</Button></DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </header>
+
+      <div className="bg-card border border-border rounded-xl overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow className="bg-secondary/50">
+              <TableHead className="text-start">المقترض</TableHead>
+              <TableHead className="text-start">المبلغ الكلي</TableHead>
+              <TableHead className="text-start">القسط</TableHead>
+              <TableHead className="text-start">المسدد</TableHead>
+              <TableHead className="text-start">المتبقي</TableHead>
+              <TableHead className="text-start">التقدم</TableHead>
+              <TableHead className="text-start">الحالة</TableHead>
+              <TableHead className="text-start">إجراءات</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.length === 0 ? (
+              <TableRow><TableCell colSpan={8} className="text-center py-12 text-muted-foreground">لا توجد قروض بعد</TableCell></TableRow>
+            ) : items.map((l) => {
+              const pct = l.total_amount > 0 ? (l.paid_amount / l.total_amount) * 100 : 0;
+              return (
+                <TableRow key={l.loan_id} className="cursor-pointer hover:bg-secondary/30"
+                  onClick={() => { setSelected(l); setDetailOpen(true); }}
+                  data-testid={`row-loan-${l.loan_id}`}>
+                  <TableCell className="font-medium">{l.borrower_name}</TableCell>
+                  <TableCell>{fmtUSD(l.total_amount)}</TableCell>
+                  <TableCell>{fmtUSD(l.monthly_installment)}</TableCell>
+                  <TableCell className="text-[hsl(140_50%_30%)]">{fmtUSD(l.paid_amount)}</TableCell>
+                  <TableCell className="font-semibold">{fmtUSD(l.remaining_amount)}</TableCell>
+                  <TableCell className="w-32"><Progress value={pct} className="h-2" /></TableCell>
+                  <TableCell>
+                    {l.status === "closed" ? (
+                      <Badge className="bg-[hsl(140_50%_40%)] text-white">منتهي</Badge>
+                    ) : l.is_late ? (
+                      <Badge variant="destructive">متأخر</Badge>
+                    ) : (
+                      <Badge variant="secondary">نشط</Badge>
+                    )}
+                  </TableCell>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    <div className="flex gap-1">
+                      <Button size="sm" variant="ghost" onClick={() => { setSelected(l); setPayOpen(true); }} data-testid={`btn-pay-${l.loan_id}`}>
+                        <DollarSign className="w-4 h-4" />
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => { setSelected(l); setEditForm({ borrower_name: l.borrower_name, phone: l.phone, total_amount: l.total_amount, monthly_installment: l.monthly_installment, start_date: (l.start_date || "").slice(0, 10), notes: l.notes }); setEditOpen(true); }} data-testid={`btn-edit-loan-${l.loan_id}`}>
+                        <Pencil className="w-4 h-4" />
+                      </Button>
+                      <Button size="sm" variant="ghost" className="text-destructive" onClick={() => remove(l.loan_id)} data-testid={`btn-del-loan-${l.loan_id}`}>
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+
+      {/* Edit dialog */}
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>تعديل القرض</DialogTitle></DialogHeader>
+          <form onSubmit={update} className="space-y-4">
+            <div><Label>اسم المقترض</Label><Input value={editForm.borrower_name || ""} onChange={(e) => setEditForm({ ...editForm, borrower_name: e.target.value })} /></div>
+            <div><Label>الهاتف</Label><Input value={editForm.phone || ""} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} /></div>
+            <div className="grid grid-cols-2 gap-3">
+              <div><Label>المبلغ الكلي</Label><Input type="number" step="0.01" value={editForm.total_amount || ""} onChange={(e) => setEditForm({ ...editForm, total_amount: e.target.value })} /></div>
+              <div><Label>القسط الشهري</Label><Input type="number" step="0.01" value={editForm.monthly_installment || ""} onChange={(e) => setEditForm({ ...editForm, monthly_installment: e.target.value })} /></div>
+            </div>
+            <div><Label>تاريخ البدء</Label><Input type="date" value={editForm.start_date || ""} onChange={(e) => setEditForm({ ...editForm, start_date: e.target.value })} /></div>
+            <div><Label>ملاحظات</Label><Textarea value={editForm.notes || ""} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} /></div>
+            <DialogFooter><Button type="submit" data-testid="btn-save-edit-loan">حفظ التعديل</Button></DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Payment dialog */}
+      <Dialog open={payOpen} onOpenChange={setPayOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>تسجيل دفعة - {selected?.borrower_name}</DialogTitle></DialogHeader>
+          <form onSubmit={pay} className="space-y-4">
+            <div className="text-sm text-muted-foreground bg-secondary/50 p-3 rounded-md">
+              القسط الشهري: <span className="font-semibold text-primary">{fmtUSD(selected?.monthly_installment)}</span>
+              {" • "}
+              المتبقي: <span className="font-semibold">{fmtUSD(selected?.remaining_amount)}</span>
+            </div>
+            <div><Label>المبلغ ($)</Label>
+              <Input type="number" step="0.01" required value={payment.amount} onChange={(e) => setPayment({ ...payment, amount: e.target.value })} data-testid="input-payment-amount" />
+            </div>
+            <div><Label>ملاحظة</Label>
+              <Input value={payment.note} onChange={(e) => setPayment({ ...payment, note: e.target.value })} />
+            </div>
+            <DialogFooter><Button type="submit" data-testid="btn-submit-payment">تسجيل الدفعة</Button></DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Detail */}
+      <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader><DialogTitle>تفاصيل القرض - {selected?.borrower_name}</DialogTitle></DialogHeader>
+          {selected && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
+                <div className="bg-secondary/40 p-3 rounded"><div className="text-muted-foreground text-xs">المبلغ الكلي</div><div className="font-bold">{fmtUSD(selected.total_amount)}</div></div>
+                <div className="bg-secondary/40 p-3 rounded"><div className="text-muted-foreground text-xs">المسدد</div><div className="font-bold text-[hsl(140_50%_30%)]">{fmtUSD(selected.paid_amount)}</div></div>
+                <div className="bg-secondary/40 p-3 rounded"><div className="text-muted-foreground text-xs">المتبقي</div><div className="font-bold">{fmtUSD(selected.remaining_amount)}</div></div>
+                <div className="bg-secondary/40 p-3 rounded"><div className="text-muted-foreground text-xs">القسط الشهري</div><div className="font-bold">{fmtUSD(selected.monthly_installment)}</div></div>
+                <div className="bg-secondary/40 p-3 rounded"><div className="text-muted-foreground text-xs">عدد الأقساط</div><div className="font-bold">{selected.total_months}</div></div>
+                <div className="bg-secondary/40 p-3 rounded"><div className="text-muted-foreground text-xs">أشهر منذ البدء</div><div className="font-bold">{selected.months_elapsed}</div></div>
+              </div>
+              <div>
+                <h3 className="font-semibold mb-2">سجل الدفعات</h3>
+                <div className="border rounded-lg overflow-hidden">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-secondary/50">
+                        <TableHead className="text-start">التاريخ</TableHead>
+                        <TableHead className="text-start">المبلغ</TableHead>
+                        <TableHead className="text-start">ملاحظة</TableHead>
+                        <TableHead></TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(selected.payments || []).length === 0 ? (
+                        <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground py-6">لا دفعات</TableCell></TableRow>
+                      ) : selected.payments.map((p) => (
+                        <TableRow key={p.id}>
+                          <TableCell>{fmtDate(p.date)}</TableCell>
+                          <TableCell className="font-medium">{fmtUSD(p.amount)}</TableCell>
+                          <TableCell>{p.note || "-"}</TableCell>
+                          <TableCell><Button size="sm" variant="ghost" className="text-destructive" onClick={() => removePay(p.id)}><X className="w-4 h-4" /></Button></TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

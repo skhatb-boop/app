@@ -1,0 +1,76 @@
+import { useEffect, useState } from "react";
+import { api, fmtUSD } from "@/lib/api";
+import { Wallet, TrendingUp, HandCoins, CheckCircle2, Clock, AlertTriangle, Users, BadgeDollarSign } from "lucide-react";
+
+const KPI = ({ icon: Icon, label, value, tone = "primary", testid }) => (
+  <div className="kpi-card" data-testid={testid}>
+    <div className="flex items-start justify-between mb-3">
+      <span className="text-sm uppercase tracking-wide font-medium text-muted-foreground">{label}</span>
+      <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
+        tone === "accent" ? "bg-[hsl(15_60%_50%)]/10 text-[hsl(15_60%_45%)]" :
+        tone === "warn" ? "bg-[hsl(40_80%_50%)]/10 text-[hsl(40_70%_40%)]" :
+        tone === "danger" ? "bg-destructive/10 text-destructive" :
+        tone === "success" ? "bg-[hsl(140_50%_40%)]/10 text-[hsl(140_50%_30%)]" :
+        "bg-primary/10 text-primary"
+      }`}>
+        <Icon className="w-5 h-5" />
+      </div>
+    </div>
+    <div className="text-3xl font-bold font-heading tracking-tight">{value}</div>
+  </div>
+);
+
+export default function Dashboard() {
+  const [s, setS] = useState(null);
+
+  useEffect(() => {
+    api.get("/reports/summary").then((r) => setS(r.data)).catch(() => {});
+  }, []);
+
+  return (
+    <div className="p-8 lg:p-10 space-y-8" data-testid="dashboard-page">
+      <header>
+        <h1 className="text-4xl font-bold font-heading tracking-tight mb-2">اللوحة الرئيسية</h1>
+        <p className="text-muted-foreground">نظرة شاملة على الصندوق والقروض النشطة</p>
+      </header>
+
+      {!s ? (
+        <div className="text-muted-foreground">جاري التحميل...</div>
+      ) : (
+        <>
+          <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <KPI icon={Wallet} label="الرصيد المتاح" value={fmtUSD(s.available_balance)} tone="success" testid="kpi-balance" />
+            <KPI icon={BadgeDollarSign} label="إجمالي المساهمات" value={fmtUSD(s.total_contributions)} testid="kpi-contributions" />
+            <KPI icon={HandCoins} label="إجمالي القروض" value={fmtUSD(s.total_loaned)} tone="accent" testid="kpi-loaned" />
+            <KPI icon={TrendingUp} label="إجمالي المسدد" value={fmtUSD(s.total_repaid)} testid="kpi-repaid" />
+          </section>
+
+          <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <KPI icon={Users} label="عدد المساهمين" value={s.contributors_count} testid="kpi-contributors-count" />
+            <KPI icon={Clock} label="القروض النشطة" value={s.loans_active} tone="warn" testid="kpi-loans-active" />
+            <KPI icon={CheckCircle2} label="القروض المنتهية" value={s.loans_closed} tone="success" testid="kpi-loans-closed" />
+            <KPI icon={AlertTriangle} label="متأخرون عن السداد" value={s.late_count} tone="danger" testid="kpi-late-count" />
+          </section>
+
+          <section className="bg-card border border-border rounded-xl p-6 lg:p-8">
+            <h2 className="text-xl font-semibold font-heading mb-4">ملخص مالي</h2>
+            <div className="grid md:grid-cols-3 gap-6">
+              <div>
+                <div className="text-sm text-muted-foreground mb-1">قروض غير مسددة بعد</div>
+                <div className="text-2xl font-bold font-heading">{fmtUSD(s.outstanding)}</div>
+              </div>
+              <div>
+                <div className="text-sm text-muted-foreground mb-1">إجمالي المتأخرات الشهرية</div>
+                <div className="text-2xl font-bold font-heading text-destructive">{fmtUSD(s.late_total)}</div>
+              </div>
+              <div>
+                <div className="text-sm text-muted-foreground mb-1">إجمالي عدد القروض</div>
+                <div className="text-2xl font-bold font-heading">{s.loans_total}</div>
+              </div>
+            </div>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,42 @@
+{
+  "summary": "Backend API testing fully passed (18/18 pytest tests). Frontend smoke testing revealed a CRITICAL auth integration issue: admin login submits successfully but the session is not preserved for subsequent requests/navigations - all protected page navigations get 401 and redirect back to /login.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/auth/admin-login", "issue": "Cookie set with SameSite=None;Secure - works for API calls but cross-site cookie may be blocked by some browsers (third-party cookie blocking). Frontend should also use the session_token from body as Bearer fallback."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Login page", "issue": "HTML element does not have dir='rtl' attribute set (returned null). Per problem statement, app should be RTL Arabic.", "selector": "html[dir]", "priority": "MEDIUM"},
+      {"component": "Login form (admin tab)", "issue": "Email input shows placeholder 'admin@fund.com' instead of the seeded admin email 'skhatb@hotmail.com' (minor UX hint mismatch)", "selector": "input[type=email]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Admin login -> Dashboard", "issue": "After submitting valid credentials (skhatb@hotmail.com / Admin@123), URL stays on /login. Subsequent navigations to /contributors, /loans, /late, /reports all redirect back to /login with 401 errors on /api/auth/me. ROOT CAUSE: Backend returns session_token in BOTH cookie and body, but frontend AuthContext/api.js relies SOLELY on the httpOnly cookie (withCredentials:true). The cookie is set with SameSite=None;Secure - in many browsers (or preview/iframe contexts) cross-site cookies are blocked, so /api/auth/me fails. Frontend should persist session_token from login response body in localStorage and attach as Authorization: Bearer header as fallback.", "affected_selectors": ["[data-testid=btn-admin-login]"]}
+    ],
+    "design_issues": [
+      {"screen": "Login", "issues": ["RTL direction not applied at <html> level - layout still works because individual components likely use dir attribute, but global dir=rtl is missing"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_loan_fund.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "CRITICAL: Fix frontend auth persistence. In Login.js after admin-login success, store res.data.session_token in localStorage. In /app/frontend/src/lib/api.js add an axios request interceptor that attaches `Authorization: Bearer ${localStorage.getItem('session_token')}` to every request as fallback when cookie not sent. Also clear it on logout.",
+    "Add dir='rtl' to <html> tag in /app/frontend/public/index.html (or set document.documentElement.dir='rtl' in App.js).",
+    "Update Login.js email placeholder to skhatb@hotmail.com (or remove the placeholder since the field is empty per screenshot - default value should be empty, but hint text 'admin@fund.com' is misleading)."
+  ],
+  "critical_code_review_comments": [
+    "server.py uses deprecated @app.on_event('startup'/'shutdown') - should use lifespan context manager (FastAPI 0.95+).",
+    "server.py compute_loan_meta months_elapsed logic adds +1 if today.day >= start.day - this means a loan started today (day 0) immediately counts as 1 month due, making is_late=true on the very first day if no payment yet. Consider business validation.",
+    "list_loans uses 'it.get(\"_status_stored\")' (never set anywhere) to detect status change - this always triggers an update_one write on every list call, causing unnecessary DB writes. Use it.get('status') instead.",
+    "google_session endpoint uses session_token directly from external service without validating it - relies on Emergent. OK but document.",
+    "No rate-limiting on /auth/admin-login - vulnerable to brute force."
+  ],
+  "updated_files": ["/app/backend/tests/test_loan_fund.py"],
+  "success_rate": {"backend": "100% (18/18)", "frontend": "30% (login page renders, but auth-gated nav broken)"},
+  "test_credentials": "Admin: skhatb@hotmail.com / Admin@123 (verified working at API level)",
+  "seed_data_creation": "Tests create TEST_-prefixed contributors/loans and clean them up via teardown.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All 18 backend pytest tests pass. The critical issue is frontend session persistence - cookie-only auth (withCredentials) fails in cross-site/preview context. Main agent should add Bearer token fallback (localStorage) in axios interceptor. After fix, re-run frontend smoke for: login -> dashboard KPIs visible -> contributors CRUD -> loans + payments -> late page -> reports/Excel download.",
+  "rca of the issue": "Admin login API succeeds and sets session_token cookie (SameSite=None;Secure), but in the preview iframe/cross-origin browser context, the cookie is treated as third-party and not sent on subsequent /api/auth/me requests, returning 401. The frontend already receives session_token in the response body but does not store or use it as a Bearer fallback. Fix: persist token to localStorage on login, add axios interceptor to include Authorization: Bearer <token> on all requests, clear on logout."
+}

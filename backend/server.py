@@ -1,72 +1,561 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends
+from fastapi.responses import StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
+import io
 import logging
+import uuid
+import bcrypt
+import httpx
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
-
+from typing import List, Optional
+from datetime import datetime, timezone, timedelta
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
 app = FastAPI()
-
-# Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+# ============ MODELS ============
+class AdminLoginIn(BaseModel):
+    email: str
+    password: str
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
 
-# Add your routes to the router instead of directly to app
+class ContributorCreate(BaseModel):
+    name: str
+    phone: Optional[str] = ""
+    initial_amount: float
+    notes: Optional[str] = ""
+    join_date: Optional[str] = None  # ISO date string
+
+
+class ContributorUpdate(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class ContributionAdd(BaseModel):
+    amount: float
+    note: Optional[str] = ""
+    date: Optional[str] = None
+
+
+class LoanCreate(BaseModel):
+    borrower_name: str
+    phone: Optional[str] = ""
+    total_amount: float
+    monthly_installment: float
+    start_date: str  # ISO
+    notes: Optional[str] = ""
+
+
+class LoanUpdate(BaseModel):
+    borrower_name: Optional[str] = None
+    phone: Optional[str] = None
+    total_amount: Optional[float] = None
+    monthly_installment: Optional[float] = None
+    start_date: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class PaymentCreate(BaseModel):
+    loan_id: str
+    amount: float
+    date: Optional[str] = None
+    note: Optional[str] = ""
+
+
+# ============ HELPERS ============
+def now_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def parse_iso(s):
+    if not s:
+        return None
+    try:
+        if isinstance(s, datetime):
+            return s
+        return datetime.fromisoformat(s.replace('Z', '+00:00'))
+    except Exception:
+        return None
+
+
+async def get_current_user(request: Request):
+    """Auth dependency: checks cookie session_token then Authorization header."""
+    token = request.cookies.get("session_token")
+    if not token:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:]
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    session = await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
+    if not session:
+        raise HTTPException(status_code=401, detail="Invalid session")
+
+    expires_at = session.get("expires_at")
+    if isinstance(expires_at, str):
+        expires_at = datetime.fromisoformat(expires_at)
+    if expires_at and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at and expires_at < datetime.now(timezone.utc):
+        raise HTTPException(status_code=401, detail="Session expired")
+
+    user = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
+    return user
+
+
+async def ensure_admin_user():
+    """Seed admin user from env."""
+    admin_email = os.environ.get('ADMIN_EMAIL', 'admin@fund.com').lower()
+    admin_password = os.environ.get('ADMIN_PASSWORD', 'Admin@123')
+    existing = await db.users.find_one({"email": admin_email}, {"_id": 0})
+    if not existing:
+        pwd_hash = bcrypt.hashpw(admin_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+        await db.users.insert_one({
+            "user_id": f"user_{uuid.uuid4().hex[:12]}",
+            "email": admin_email,
+            "name": "مدير الصندوق",
+            "picture": "",
+            "password_hash": pwd_hash,
+            "is_admin": True,
+            "created_at": now_iso(),
+        })
+
+
+@app.on_event("startup")
+async def startup_event():
+    await ensure_admin_user()
+
+
+# ============ AUTH ============
+@api_router.post("/auth/admin-login")
+async def admin_login(payload: AdminLoginIn, response: Response):
+    user = await db.users.find_one({"email": payload.email.lower()}, {"_id": 0})
+    if not user or not user.get("password_hash"):
+        raise HTTPException(status_code=401, detail="بيانات الدخول غير صحيحة")
+    if not bcrypt.checkpw(payload.password.encode('utf-8'), user["password_hash"].encode('utf-8')):
+        raise HTTPException(status_code=401, detail="بيانات الدخول غير صحيحة")
+
+    session_token = f"sess_{uuid.uuid4().hex}"
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    await db.user_sessions.insert_one({
+        "user_id": user["user_id"],
+        "session_token": session_token,
+        "expires_at": expires_at.isoformat(),
+        "created_at": now_iso(),
+    })
+    response.set_cookie(
+        key="session_token", value=session_token,
+        httponly=True, secure=True, samesite="none", path="/",
+        max_age=7 * 24 * 60 * 60,
+    )
+    return {"user": {k: user[k] for k in ("user_id", "email", "name", "picture", "is_admin") if k in user}, "session_token": session_token}
+
+
+@api_router.post("/auth/google-session")
+async def google_session(request: Request, response: Response):
+    body = await request.json()
+    session_id = body.get("session_id")
+    if not session_id:
+        raise HTTPException(status_code=400, detail="session_id required")
+
+    async with httpx.AsyncClient(timeout=15) as http:
+        r = await http.get(
+            "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+            headers={"X-Session-ID": session_id},
+        )
+        if r.status_code != 200:
+            raise HTTPException(status_code=401, detail="فشل التحقق من جوجل")
+        data = r.json()
+
+    email = (data.get("email") or "").lower()
+    name = data.get("name") or email
+    picture = data.get("picture") or ""
+    session_token = data.get("session_token")
+
+    user = await db.users.find_one({"email": email}, {"_id": 0})
+    if not user:
+        user_id = f"user_{uuid.uuid4().hex[:12]}"
+        # Auto-admin if matches ADMIN_EMAIL
+        is_admin = email == os.environ.get('ADMIN_EMAIL', '').lower()
+        await db.users.insert_one({
+            "user_id": user_id,
+            "email": email,
+            "name": name,
+            "picture": picture,
+            "is_admin": is_admin,
+            "created_at": now_iso(),
+        })
+        user = await db.users.find_one({"email": email}, {"_id": 0})
+    else:
+        await db.users.update_one({"email": email}, {"$set": {"name": name, "picture": picture}})
+
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    await db.user_sessions.insert_one({
+        "user_id": user["user_id"],
+        "session_token": session_token,
+        "expires_at": expires_at.isoformat(),
+        "created_at": now_iso(),
+    })
+    response.set_cookie(
+        key="session_token", value=session_token,
+        httponly=True, secure=True, samesite="none", path="/",
+        max_age=7 * 24 * 60 * 60,
+    )
+    return {"user": {k: user[k] for k in ("user_id", "email", "name", "picture", "is_admin") if k in user}, "session_token": session_token}
+
+
+@api_router.get("/auth/me")
+async def get_me(user=Depends(get_current_user)):
+    return {k: user[k] for k in ("user_id", "email", "name", "picture", "is_admin") if k in user}
+
+
+@api_router.post("/auth/logout")
+async def logout(request: Request, response: Response):
+    token = request.cookies.get("session_token")
+    if token:
+        await db.user_sessions.delete_one({"session_token": token})
+    response.delete_cookie("session_token", path="/")
+    return {"ok": True}
+
+
+# ============ CONTRIBUTORS ============
+@api_router.post("/contributors")
+async def create_contributor(payload: ContributorCreate, user=Depends(get_current_user)):
+    cid = f"ctr_{uuid.uuid4().hex[:12]}"
+    join_date = payload.join_date or now_iso()
+    doc = {
+        "contributor_id": cid,
+        "name": payload.name,
+        "phone": payload.phone or "",
+        "notes": payload.notes or "",
+        "join_date": join_date,
+        "contributions": [{
+            "id": uuid.uuid4().hex[:10],
+            "amount": float(payload.initial_amount),
+            "date": join_date,
+            "note": "مبلغ الانضمام الأولي",
+        }],
+        "created_at": now_iso(),
+    }
+    await db.contributors.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.get("/contributors")
+async def list_contributors(user=Depends(get_current_user)):
+    items = await db.contributors.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    for it in items:
+        it["total_contributed"] = sum(c.get("amount", 0) for c in it.get("contributions", []))
+    return items
+
+
+@api_router.get("/contributors/{cid}")
+async def get_contributor(cid: str, user=Depends(get_current_user)):
+    it = await db.contributors.find_one({"contributor_id": cid}, {"_id": 0})
+    if not it:
+        raise HTTPException(404, "غير موجود")
+    it["total_contributed"] = sum(c.get("amount", 0) for c in it.get("contributions", []))
+    return it
+
+
+@api_router.patch("/contributors/{cid}")
+async def update_contributor(cid: str, payload: ContributorUpdate, user=Depends(get_current_user)):
+    update = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if not update:
+        raise HTTPException(400, "لا يوجد تغيير")
+    res = await db.contributors.update_one({"contributor_id": cid}, {"$set": update})
+    if res.matched_count == 0:
+        raise HTTPException(404, "غير موجود")
+    return {"ok": True}
+
+
+@api_router.delete("/contributors/{cid}")
+async def delete_contributor(cid: str, user=Depends(get_current_user)):
+    res = await db.contributors.delete_one({"contributor_id": cid})
+    if res.deleted_count == 0:
+        raise HTTPException(404, "غير موجود")
+    return {"ok": True}
+
+
+@api_router.post("/contributors/{cid}/contributions")
+async def add_contribution(cid: str, payload: ContributionAdd, user=Depends(get_current_user)):
+    entry = {
+        "id": uuid.uuid4().hex[:10],
+        "amount": float(payload.amount),
+        "date": payload.date or now_iso(),
+        "note": payload.note or "",
+    }
+    res = await db.contributors.update_one(
+        {"contributor_id": cid}, {"$push": {"contributions": entry}}
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "غير موجود")
+    return entry
+
+
+@api_router.delete("/contributors/{cid}/contributions/{entry_id}")
+async def remove_contribution(cid: str, entry_id: str, user=Depends(get_current_user)):
+    res = await db.contributors.update_one(
+        {"contributor_id": cid}, {"$pull": {"contributions": {"id": entry_id}}}
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "غير موجود")
+    return {"ok": True}
+
+
+# ============ LOANS ============
+@api_router.post("/loans")
+async def create_loan(payload: LoanCreate, user=Depends(get_current_user)):
+    lid = f"loan_{uuid.uuid4().hex[:12]}"
+    doc = {
+        "loan_id": lid,
+        "borrower_name": payload.borrower_name,
+        "phone": payload.phone or "",
+        "total_amount": float(payload.total_amount),
+        "monthly_installment": float(payload.monthly_installment),
+        "start_date": payload.start_date,
+        "notes": payload.notes or "",
+        "payments": [],
+        "status": "active",
+        "created_at": now_iso(),
+    }
+    await db.loans.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+def compute_loan_meta(loan: dict):
+    total = float(loan.get("total_amount", 0))
+    installment = float(loan.get("monthly_installment", 0)) or 1
+    paid = sum(float(p.get("amount", 0)) for p in loan.get("payments", []))
+    remaining = max(total - paid, 0)
+    total_months = max(int((total + installment - 0.0001) // installment), 1)
+    months_paid_equiv = paid / installment if installment else 0
+    # months elapsed since start
+    start = parse_iso(loan.get("start_date"))
+    today = datetime.now(timezone.utc)
+    if start:
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+        months_elapsed = (today.year - start.year) * 12 + (today.month - start.month)
+        if today.day >= start.day:
+            months_elapsed += 1  # current month due
+        months_elapsed = max(months_elapsed, 0)
+    else:
+        months_elapsed = 0
+    expected_paid = min(months_elapsed * installment, total)
+    late_amount = max(expected_paid - paid, 0)
+    is_late = late_amount > 0 and remaining > 0
+    status = "closed" if remaining <= 0.0001 else "active"
+    return {
+        "paid_amount": round(paid, 2),
+        "remaining_amount": round(remaining, 2),
+        "total_months": total_months,
+        "months_elapsed": months_elapsed,
+        "months_paid_equiv": round(months_paid_equiv, 2),
+        "expected_paid": round(expected_paid, 2),
+        "late_amount": round(late_amount, 2),
+        "is_late": is_late,
+        "status": status,
+    }
+
+
+@api_router.get("/loans")
+async def list_loans(user=Depends(get_current_user)):
+    items = await db.loans.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    for it in items:
+        meta = compute_loan_meta(it)
+        it.update(meta)
+        # persist status if changed
+        if it.get("_status_stored") != meta["status"]:
+            await db.loans.update_one({"loan_id": it["loan_id"]}, {"$set": {"status": meta["status"]}})
+    return items
+
+
+@api_router.get("/loans/{lid}")
+async def get_loan(lid: str, user=Depends(get_current_user)):
+    it = await db.loans.find_one({"loan_id": lid}, {"_id": 0})
+    if not it:
+        raise HTTPException(404, "غير موجود")
+    it.update(compute_loan_meta(it))
+    return it
+
+
+@api_router.patch("/loans/{lid}")
+async def update_loan(lid: str, payload: LoanUpdate, user=Depends(get_current_user)):
+    update = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if not update:
+        raise HTTPException(400, "لا يوجد تغيير")
+    res = await db.loans.update_one({"loan_id": lid}, {"$set": update})
+    if res.matched_count == 0:
+        raise HTTPException(404, "غير موجود")
+    return {"ok": True}
+
+
+@api_router.delete("/loans/{lid}")
+async def delete_loan(lid: str, user=Depends(get_current_user)):
+    res = await db.loans.delete_one({"loan_id": lid})
+    if res.deleted_count == 0:
+        raise HTTPException(404, "غير موجود")
+    return {"ok": True}
+
+
+@api_router.post("/loans/{lid}/payments")
+async def add_payment(lid: str, payload: PaymentCreate, user=Depends(get_current_user)):
+    loan = await db.loans.find_one({"loan_id": lid}, {"_id": 0})
+    if not loan:
+        raise HTTPException(404, "القرض غير موجود")
+    entry = {
+        "id": uuid.uuid4().hex[:10],
+        "amount": float(payload.amount),
+        "date": payload.date or now_iso(),
+        "note": payload.note or "",
+    }
+    await db.loans.update_one({"loan_id": lid}, {"$push": {"payments": entry}})
+    loan = await db.loans.find_one({"loan_id": lid}, {"_id": 0})
+    meta = compute_loan_meta(loan)
+    await db.loans.update_one({"loan_id": lid}, {"$set": {"status": meta["status"]}})
+    return {"payment": entry, **meta}
+
+
+@api_router.delete("/loans/{lid}/payments/{pid}")
+async def delete_payment(lid: str, pid: str, user=Depends(get_current_user)):
+    res = await db.loans.update_one(
+        {"loan_id": lid}, {"$pull": {"payments": {"id": pid}}}
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "غير موجود")
+    loan = await db.loans.find_one({"loan_id": lid}, {"_id": 0})
+    meta = compute_loan_meta(loan)
+    await db.loans.update_one({"loan_id": lid}, {"$set": {"status": meta["status"]}})
+    return {"ok": True}
+
+
+# ============ REPORTS ============
+@api_router.get("/reports/summary")
+async def reports_summary(user=Depends(get_current_user)):
+    contributors = await db.contributors.find({}, {"_id": 0}).to_list(2000)
+    loans = await db.loans.find({}, {"_id": 0}).to_list(2000)
+
+    total_contributions = 0.0
+    for c in contributors:
+        total_contributions += sum(float(x.get("amount", 0)) for x in c.get("contributions", []))
+
+    total_loaned = 0.0
+    total_repaid = 0.0
+    active = 0
+    closed = 0
+    late_count = 0
+    late_total = 0.0
+    for ln in loans:
+        meta = compute_loan_meta(ln)
+        total_loaned += float(ln.get("total_amount", 0))
+        total_repaid += meta["paid_amount"]
+        if meta["status"] == "closed":
+            closed += 1
+        else:
+            active += 1
+        if meta["is_late"]:
+            late_count += 1
+            late_total += meta["late_amount"]
+
+    outstanding = total_loaned - total_repaid
+    available_balance = total_contributions - outstanding
+
+    return {
+        "total_contributions": round(total_contributions, 2),
+        "total_loaned": round(total_loaned, 2),
+        "total_repaid": round(total_repaid, 2),
+        "outstanding": round(outstanding, 2),
+        "available_balance": round(available_balance, 2),
+        "loans_total": len(loans),
+        "loans_active": active,
+        "loans_closed": closed,
+        "contributors_count": len(contributors),
+        "late_count": late_count,
+        "late_total": round(late_total, 2),
+    }
+
+
+@api_router.get("/reports/late")
+async def late_payers(user=Depends(get_current_user)):
+    loans = await db.loans.find({}, {"_id": 0}).to_list(2000)
+    out = []
+    for ln in loans:
+        meta = compute_loan_meta(ln)
+        if meta["is_late"]:
+            out.append({
+                "loan_id": ln["loan_id"],
+                "borrower_name": ln["borrower_name"],
+                "phone": ln.get("phone", ""),
+                "monthly_installment": ln["monthly_installment"],
+                "late_amount": meta["late_amount"],
+                "remaining_amount": meta["remaining_amount"],
+                "months_elapsed": meta["months_elapsed"],
+                "expected_paid": meta["expected_paid"],
+                "paid_amount": meta["paid_amount"],
+            })
+    return out
+
+
+@api_router.get("/reports/export/excel")
+async def export_excel(user=Depends(get_current_user)):
+    import xlsxwriter
+    contributors = await db.contributors.find({}, {"_id": 0}).to_list(2000)
+    loans = await db.loans.find({}, {"_id": 0}).to_list(2000)
+
+    output = io.BytesIO()
+    wb = xlsxwriter.Workbook(output, {'in_memory': True})
+    bold = wb.add_format({'bold': True, 'bg_color': '#E6EDE9'})
+
+    ws1 = wb.add_worksheet('Contributors')
+    ws1.write_row(0, 0, ['Name', 'Phone', 'Join Date', 'Total Contributed (USD)', 'Notes'], bold)
+    for i, c in enumerate(contributors, start=1):
+        total = sum(float(x.get("amount", 0)) for x in c.get("contributions", []))
+        ws1.write_row(i, 0, [c.get('name', ''), c.get('phone', ''), c.get('join_date', ''), total, c.get('notes', '')])
+
+    ws2 = wb.add_worksheet('Loans')
+    ws2.write_row(0, 0, ['Borrower', 'Phone', 'Total (USD)', 'Monthly (USD)', 'Paid', 'Remaining', 'Status', 'Start Date'], bold)
+    for i, ln in enumerate(loans, start=1):
+        meta = compute_loan_meta(ln)
+        ws2.write_row(i, 0, [
+            ln.get('borrower_name', ''), ln.get('phone', ''),
+            float(ln.get('total_amount', 0)), float(ln.get('monthly_installment', 0)),
+            meta['paid_amount'], meta['remaining_amount'], meta['status'], ln.get('start_date', '')
+        ])
+    wb.close()
+    output.seek(0)
+    return StreamingResponse(
+        output,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': 'attachment; filename="fund-report.xlsx"'}
+    )
+
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "Loan Fund API"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
-
-# Include the router in the main app
+# Include router
 app.include_router(api_router)
 
 app.add_middleware(
@@ -77,12 +566,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
+
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
