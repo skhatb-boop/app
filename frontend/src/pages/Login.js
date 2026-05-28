@@ -54,13 +54,13 @@ export default function Login() {
             <div className="w-12 h-12 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center">
               <Wallet className="w-6 h-6" />
             </div>
-            <span className="text-xl font-bold font-heading">صندوق القروض</span>
+            <span className="text-xl font-bold font-heading">صندوق الخطيب</span>
           </div>
           <h1 className="text-4xl lg:text-5xl font-bold font-heading leading-tight mb-4">
-            إدارة موثوقة لصندوق القروض المستردة
+            صندوق الخطيب للقروض المستردة
           </h1>
           <p className="text-base text-white/80 max-w-md leading-relaxed">
-            تتبع المساهمين، أدر القروض، سجل التسديدات، وأنشئ تقارير دقيقة في مكان واحد.
+            تأسس عام 2024 • قروض بدون فوائد لخدمة الأعضاء. أدر المساهمين والقروض والتسديدات في مكان واحد.
           </p>
         </div>
       </div>
@@ -71,10 +71,10 @@ export default function Login() {
           <div className="mb-8">
             <div className="lg:hidden flex items-center gap-2 mb-6 text-primary">
               <Wallet className="w-7 h-7" />
-              <span className="text-xl font-bold font-heading">صندوق القروض</span>
+              <span className="text-xl font-bold font-heading">صندوق الخطيب</span>
             </div>
             <h2 className="text-2xl font-bold font-heading mb-1">أهلاً بعودتك</h2>
-            <p className="text-sm text-muted-foreground">سجّل الدخول لإدارة الصندوق</p>
+            <p className="text-sm text-muted-foreground">سجّل الدخول لإدارة صندوق الخطيب للقروض المستردة</p>
           </div>
 
           <Tabs defaultValue="admin" className="w-full">

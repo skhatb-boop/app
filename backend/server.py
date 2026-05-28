@@ -51,6 +51,12 @@ class ContributionAdd(BaseModel):
     date: Optional[str] = None
 
 
+class ContributionEdit(BaseModel):
+    amount: Optional[float] = None
+    note: Optional[str] = None
+    date: Optional[str] = None
+
+
 class LoanCreate(BaseModel):
     borrower_name: str
     phone: Optional[str] = ""
@@ -74,6 +80,12 @@ class PaymentCreate(BaseModel):
     amount: float
     date: Optional[str] = None
     note: Optional[str] = ""
+
+
+class PaymentEdit(BaseModel):
+    amount: Optional[float] = None
+    date: Optional[str] = None
+    note: Optional[str] = None
 
 
 # ============ HELPERS ============
@@ -311,6 +323,26 @@ async def add_contribution(cid: str, payload: ContributionAdd, user=Depends(get_
     return entry
 
 
+@api_router.patch("/contributors/{cid}/contributions/{entry_id}")
+async def edit_contribution(cid: str, entry_id: str, payload: ContributionEdit, user=Depends(get_current_user)):
+    update_fields = {}
+    if payload.amount is not None:
+        update_fields["contributions.$.amount"] = float(payload.amount)
+    if payload.note is not None:
+        update_fields["contributions.$.note"] = payload.note
+    if payload.date is not None:
+        update_fields["contributions.$.date"] = payload.date
+    if not update_fields:
+        raise HTTPException(400, "لا يوجد تغيير")
+    res = await db.contributors.update_one(
+        {"contributor_id": cid, "contributions.id": entry_id},
+        {"$set": update_fields},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "غير موجود")
+    return {"ok": True}
+
+
 @api_router.delete("/contributors/{cid}/contributions/{entry_id}")
 async def remove_contribution(cid: str, entry_id: str, user=Depends(get_current_user)):
     res = await db.contributors.update_one(
@@ -434,6 +466,29 @@ async def add_payment(lid: str, payload: PaymentCreate, user=Depends(get_current
     meta = compute_loan_meta(loan)
     await db.loans.update_one({"loan_id": lid}, {"$set": {"status": meta["status"]}})
     return {"payment": entry, **meta}
+
+
+@api_router.patch("/loans/{lid}/payments/{pid}")
+async def edit_payment(lid: str, pid: str, payload: PaymentEdit, user=Depends(get_current_user)):
+    update_fields = {}
+    if payload.amount is not None:
+        update_fields["payments.$.amount"] = float(payload.amount)
+    if payload.note is not None:
+        update_fields["payments.$.note"] = payload.note
+    if payload.date is not None:
+        update_fields["payments.$.date"] = payload.date
+    if not update_fields:
+        raise HTTPException(400, "لا يوجد تغيير")
+    res = await db.loans.update_one(
+        {"loan_id": lid, "payments.id": pid},
+        {"$set": update_fields},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "غير موجود")
+    loan = await db.loans.find_one({"loan_id": lid}, {"_id": 0})
+    meta = compute_loan_meta(loan)
+    await db.loans.update_one({"loan_id": lid}, {"$set": {"status": meta["status"]}})
+    return {"ok": True}
 
 
 @api_router.delete("/loans/{lid}/payments/{pid}")

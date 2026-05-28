@@ -9,7 +9,8 @@ import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, DollarSign, X } from "lucide-react";
+import { Plus, Pencil, Trash2, DollarSign, X, FileDown } from "lucide-react";
+import { exportLoanStatement } from "@/lib/statement";
 
 export default function Loans() {
   const [items, setItems] = useState([]);
@@ -23,6 +24,24 @@ export default function Loans() {
   const [form, setForm] = useState({ borrower_name: "", phone: "", total_amount: "", monthly_installment: "", start_date: today, notes: "" });
   const [editForm, setEditForm] = useState({});
   const [payment, setPayment] = useState({ amount: "", note: "" });
+  const [payEditOpen, setPayEditOpen] = useState(false);
+  const [editPay, setEditPay] = useState(null);
+
+  const saveEditPay = async (e) => {
+    e.preventDefault();
+    try {
+      await api.patch(`/loans/${selected.loan_id}/payments/${editPay.id}`, {
+        amount: parseFloat(editPay.amount),
+        note: editPay.note,
+        date: editPay.date,
+      });
+      toast.success("تم تعديل الدفعة");
+      setPayEditOpen(false);
+      const r = await api.get(`/loans/${selected.loan_id}`);
+      setSelected(r.data);
+      load();
+    } catch (err) { toast.error(err.response?.data?.detail || "خطأ"); }
+  };
 
   const load = async () => {
     const r = await api.get("/loans");
@@ -232,6 +251,11 @@ export default function Loans() {
           <DialogHeader><DialogTitle>تفاصيل القرض - {selected?.borrower_name}</DialogTitle></DialogHeader>
           {selected && (
             <div className="space-y-4">
+              <div className="flex justify-end">
+                <Button variant="outline" size="sm" onClick={() => exportLoanStatement(selected)} data-testid="btn-export-loan-statement">
+                  <FileDown className="w-4 h-4 ms-2" /> تصدير كشف حساب القرض
+                </Button>
+              </div>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
                 <div className="bg-secondary/40 p-3 rounded"><div className="text-muted-foreground text-xs">المبلغ الكلي</div><div className="font-bold">{fmtUSD(selected.total_amount)}</div></div>
                 <div className="bg-secondary/40 p-3 rounded"><div className="text-muted-foreground text-xs">المسدد</div><div className="font-bold text-[hsl(140_50%_30%)]">{fmtUSD(selected.paid_amount)}</div></div>
@@ -260,7 +284,16 @@ export default function Loans() {
                           <TableCell>{fmtDate(p.date)}</TableCell>
                           <TableCell className="font-medium">{fmtUSD(p.amount)}</TableCell>
                           <TableCell>{p.note || "-"}</TableCell>
-                          <TableCell><Button size="sm" variant="ghost" className="text-destructive" onClick={() => removePay(p.id)}><X className="w-4 h-4" /></Button></TableCell>
+                          <TableCell>
+                            <div className="flex gap-1">
+                              <Button size="sm" variant="ghost" onClick={() => { setEditPay({ id: p.id, amount: p.amount, note: p.note || "", date: (p.date || "").slice(0, 10) }); setPayEditOpen(true); }} data-testid={`btn-edit-pay-${p.id}`}>
+                                <Pencil className="w-4 h-4" />
+                              </Button>
+                              <Button size="sm" variant="ghost" className="text-destructive" onClick={() => removePay(p.id)}>
+                                <X className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -268,6 +301,30 @@ export default function Loans() {
                 </div>
               </div>
             </div>
+          )}
+        </DialogContent>
+      </Dialog>
+      {/* Edit payment entry */}
+      <Dialog open={payEditOpen} onOpenChange={setPayEditOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>تعديل الدفعة</DialogTitle></DialogHeader>
+          {editPay && (
+            <form onSubmit={saveEditPay} className="space-y-4">
+              <div><Label>المبلغ ($)</Label>
+                <Input type="number" step="0.01" required value={editPay.amount}
+                  onChange={(e) => setEditPay({ ...editPay, amount: e.target.value })}
+                  data-testid="input-edit-pay-amount" />
+              </div>
+              <div><Label>التاريخ</Label>
+                <Input type="date" value={editPay.date}
+                  onChange={(e) => setEditPay({ ...editPay, date: e.target.value })} />
+              </div>
+              <div><Label>ملاحظة</Label>
+                <Input value={editPay.note}
+                  onChange={(e) => setEditPay({ ...editPay, note: e.target.value })} />
+              </div>
+              <DialogFooter><Button type="submit" data-testid="btn-save-edit-pay">حفظ</Button></DialogFooter>
+            </form>
           )}
         </DialogContent>
       </Dialog>

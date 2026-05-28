@@ -7,7 +7,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, PlusCircle, X } from "lucide-react";
+import { Plus, Pencil, Trash2, PlusCircle, X, FileDown } from "lucide-react";
+import { exportContributorStatement } from "@/lib/statement";
 
 export default function Contributors() {
   const [items, setItems] = useState([]);
@@ -20,6 +21,24 @@ export default function Contributors() {
   const [form, setForm] = useState({ name: "", phone: "", initial_amount: "", notes: "" });
   const [editForm, setEditForm] = useState({ name: "", phone: "", notes: "" });
   const [topup, setTopup] = useState({ amount: "", note: "" });
+  const [entryEditOpen, setEntryEditOpen] = useState(false);
+  const [editEntry, setEditEntry] = useState(null);
+
+  const saveEntry = async (e) => {
+    e.preventDefault();
+    try {
+      await api.patch(`/contributors/${selected.contributor_id}/contributions/${editEntry.id}`, {
+        amount: parseFloat(editEntry.amount),
+        note: editEntry.note,
+        date: editEntry.date,
+      });
+      toast.success("تم تعديل المساهمة");
+      setEntryEditOpen(false);
+      const r = await api.get(`/contributors/${selected.contributor_id}`);
+      setSelected(r.data);
+      load();
+    } catch (err) { toast.error(err.response?.data?.detail || "خطأ"); }
+  };
 
   const load = async () => {
     const r = await api.get("/contributors");
@@ -193,6 +212,11 @@ export default function Contributors() {
           <DialogHeader><DialogTitle>تفاصيل المساهم - {selected?.name}</DialogTitle></DialogHeader>
           {selected && (
             <div className="space-y-3">
+              <div className="flex justify-end">
+                <Button variant="outline" size="sm" onClick={() => exportContributorStatement(selected)} data-testid="btn-export-contrib-statement">
+                  <FileDown className="w-4 h-4 ms-2" /> تصدير كشف حساب
+                </Button>
+              </div>
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div><span className="text-muted-foreground">الهاتف:</span> {selected.phone || "-"}</div>
                 <div><span className="text-muted-foreground">تاريخ الانضمام:</span> {fmtDate(selected.join_date)}</div>
@@ -215,9 +239,14 @@ export default function Contributors() {
                         <TableCell className="font-medium">{fmtUSD(c.amount)}</TableCell>
                         <TableCell>{c.note || "-"}</TableCell>
                         <TableCell>
-                          <Button size="sm" variant="ghost" onClick={() => removeEntry(c.id)} className="text-destructive">
-                            <X className="w-4 h-4" />
-                          </Button>
+                          <div className="flex gap-1">
+                            <Button size="sm" variant="ghost" onClick={() => { setEditEntry({ id: c.id, amount: c.amount, note: c.note || "", date: (c.date || "").slice(0, 10) }); setEntryEditOpen(true); }} data-testid={`btn-edit-entry-${c.id}`}>
+                              <Pencil className="w-4 h-4" />
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => removeEntry(c.id)} className="text-destructive">
+                              <X className="w-4 h-4" />
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -225,6 +254,30 @@ export default function Contributors() {
                 </Table>
               </div>
             </div>
+          )}
+        </DialogContent>
+      </Dialog>
+      {/* Edit single contribution entry */}
+      <Dialog open={entryEditOpen} onOpenChange={setEntryEditOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>تعديل المساهمة</DialogTitle></DialogHeader>
+          {editEntry && (
+            <form onSubmit={saveEntry} className="space-y-4">
+              <div><Label>المبلغ ($)</Label>
+                <Input type="number" step="0.01" required value={editEntry.amount}
+                  onChange={(e) => setEditEntry({ ...editEntry, amount: e.target.value })}
+                  data-testid="input-edit-entry-amount" />
+              </div>
+              <div><Label>التاريخ</Label>
+                <Input type="date" value={editEntry.date}
+                  onChange={(e) => setEditEntry({ ...editEntry, date: e.target.value })} />
+              </div>
+              <div><Label>ملاحظة</Label>
+                <Input value={editEntry.note}
+                  onChange={(e) => setEditEntry({ ...editEntry, note: e.target.value })} />
+              </div>
+              <DialogFooter><Button type="submit" data-testid="btn-save-entry">حفظ</Button></DialogFooter>
+            </form>
           )}
         </DialogContent>
       </Dialog>

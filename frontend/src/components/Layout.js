@@ -30,8 +30,8 @@ export default function Layout() {
               <Wallet className="w-5 h-5" />
             </div>
             <div>
-              <div className="font-bold font-heading text-base">صندوق القروض</div>
-              <div className="text-xs text-muted-foreground">إدارة الصندوق</div>
+              <div className="font-bold font-heading text-base">صندوق الخطيب</div>
+              <div className="text-xs text-muted-foreground">للقروض المستردة • 2024</div>
             </div>
           </div>
         </div>

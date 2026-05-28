@@ -30,8 +30,8 @@ export default function Dashboard() {
   return (
     <div className="p-8 lg:p-10 space-y-8" data-testid="dashboard-page">
       <header>
-        <h1 className="text-4xl font-bold font-heading tracking-tight mb-2">اللوحة الرئيسية</h1>
-        <p className="text-muted-foreground">نظرة شاملة على الصندوق والقروض النشطة</p>
+        <h1 className="text-4xl font-bold font-heading tracking-tight mb-2">صندوق الخطيب للقروض المستردة</h1>
+        <p className="text-muted-foreground">نظرة شاملة على الصندوق والقروض النشطة • تأسس عام 2024</p>
       </header>
 
       {!s ? (
