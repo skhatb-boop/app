@@ -40,41 +40,33 @@ export default function Reports() {
   };
 
   const downloadPDF = () => {
-    const doc = new jsPDF();
-    doc.setFontSize(16);
-    doc.text("Loan Fund Report", 14, 18);
-    doc.setFontSize(10);
-    doc.text(new Date().toLocaleString("en-US"), 14, 25);
-
-    if (summary) {
-      autoTable(doc, {
-        startY: 32,
-        head: [["Metric", "Value (USD)"]],
-        body: [
-          ["Total Contributions", summary.total_contributions.toFixed(2)],
-          ["Total Loaned", summary.total_loaned.toFixed(2)],
-          ["Total Repaid", summary.total_repaid.toFixed(2)],
-          ["Outstanding", summary.outstanding.toFixed(2)],
-          ["Available Balance", summary.available_balance.toFixed(2)],
-          ["Active Loans", String(summary.loans_active)],
-          ["Closed Loans", String(summary.loans_closed)],
-          ["Late Payers", String(summary.late_count)],
-        ],
-      });
-    }
-
-    autoTable(doc, {
-      head: [["Borrower", "Total", "Paid", "Remaining", "Status"]],
-      body: loans.map((l) => [
-        l.borrower_name,
-        l.total_amount.toFixed(2),
-        l.paid_amount.toFixed(2),
-        l.remaining_amount.toFixed(2),
-        l.status,
-      ]),
-    });
-
-    doc.save("fund-report.pdf");
+    const rowsLoans = loans.map((l) => `<tr><td>${l.borrower_name}</td><td>${fmtUSD(l.total_amount)}</td><td>${fmtUSD(l.monthly_installment)}</td><td>${fmtUSD(l.paid_amount)}</td><td>${fmtUSD(l.remaining_amount)}</td><td>${l.status === "closed" ? "منتهي" : (l.is_late ? "متأخر" : "نشط")}</td><td>${fmtDate(l.start_date)}</td></tr>`).join("");
+    const rowsContribs = contributors.map((c) => `<tr><td>${c.name}</td><td>${c.phone||"-"}</td><td>${fmtUSD(c.total_contributed)}</td><td>${c.contributions?.length||0}</td><td>${fmtDate(c.join_date)}</td></tr>`).join("");
+    const rowsLate = late.map((x) => `<tr><td>${x.borrower_name}</td><td>${fmtUSD(x.late_amount)}</td><td>${fmtUSD(x.paid_amount)}</td><td>${fmtUSD(x.remaining_amount)}</td></tr>`).join("");
+    const w = window.open("", "_blank", "width=900,height=1100");
+    if (!w) return;
+    const css = `<style>@page{size:A4;margin:15mm;}body{font-family:'Tajawal','IBM Plex Sans Arabic',Arial,sans-serif;color:#1f2d28;direction:rtl;}h1{color:#2d4a3e;margin:0;}h2{color:#2d4a3e;margin-top:24px;font-size:18px;border-bottom:2px solid #2d4a3e;padding-bottom:6px;}.head{display:flex;justify-content:space-between;align-items:end;border-bottom:3px solid #2d4a3e;padding-bottom:12px;margin-bottom:18px;}.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0;}.box{background:#f4ede4;padding:10px;border-radius:6px;}.box .l{font-size:11px;color:#6b7280;}.box .v{font-weight:bold;color:#2d4a3e;font-size:15px;margin-top:3px;}table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px;}th{background:#e1ebe5;color:#2d4a3e;text-align:right;padding:8px;}td{padding:7px 8px;text-align:right;border-bottom:1px solid #e6ddd2;}.btn{position:fixed;top:10px;left:10px;background:#2d4a3e;color:#fff;border:0;padding:9px 20px;border-radius:6px;cursor:pointer;font-family:inherit;}@media print{.btn{display:none;}}</style><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Tajawal:wght@400;700;800&display=swap" rel="stylesheet"/>`;
+    w.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"/><title>تقرير الصندوق</title>${css}</head><body>
+      <button class="btn" onclick="window.print()">طباعة / حفظ PDF</button>
+      <div class="head"><div><h1>صندوق الخطيب للقروض المستردة</h1><div style="color:#6b7280;font-size:12px;">تأسس عام 2024 • التقرير الشامل</div></div><div style="text-align:left;font-size:12px;color:#6b7280;">${new Date().toLocaleString("ar-EG")}</div></div>
+      ${summary ? `<h2>الملخص العام</h2><div class="summary">
+        <div class="box"><div class="l">الرصيد المتاح</div><div class="v">${fmtUSD(summary.available_balance)}</div></div>
+        <div class="box"><div class="l">إجمالي المساهمات</div><div class="v">${fmtUSD(summary.total_contributions)}</div></div>
+        <div class="box"><div class="l">إجمالي القروض</div><div class="v">${fmtUSD(summary.total_loaned)}</div></div>
+        <div class="box"><div class="l">إجمالي المسدد</div><div class="v">${fmtUSD(summary.total_repaid)}</div></div>
+        <div class="box"><div class="l">قروض نشطة</div><div class="v">${summary.loans_active}</div></div>
+        <div class="box"><div class="l">قروض منتهية</div><div class="v">${summary.loans_closed}</div></div>
+        <div class="box"><div class="l">متأخرون</div><div class="v">${summary.late_count}</div></div>
+        <div class="box"><div class="l">مساهمون</div><div class="v">${summary.contributors_count}</div></div>
+      </div>` : ""}
+      <h2>تقرير القروض</h2>
+      <table><thead><tr><th>المقترض</th><th>المبلغ</th><th>القسط</th><th>المسدد</th><th>المتبقي</th><th>الحالة</th><th>بدء القرض</th></tr></thead><tbody>${rowsLoans||'<tr><td colspan="7" style="text-align:center;color:#888;padding:16px;">لا يوجد</td></tr>'}</tbody></table>
+      <h2>تقرير المساهمين</h2>
+      <table><thead><tr><th>الاسم</th><th>الهاتف</th><th>الإجمالي</th><th>عدد العمليات</th><th>الانضمام</th></tr></thead><tbody>${rowsContribs||'<tr><td colspan="5" style="text-align:center;color:#888;padding:16px;">لا يوجد</td></tr>'}</tbody></table>
+      ${late.length ? `<h2 style="color:#b91c1c;border-color:#b91c1c;">المتأخرون</h2><table><thead><tr><th>المقترض</th><th>المتأخر</th><th>المسدد</th><th>المتبقي</th></tr></thead><tbody>${rowsLate}</tbody></table>` : ""}
+      <div style="margin-top:30px;text-align:center;font-size:11px;color:#94918b;border-top:1px solid #e6ddd2;padding-top:10px;">صندوق الخطيب للقروض المستردة • تصميم: سليمان خطيب © 2024</div>
+    </body></html>`);
+    w.document.close();
   };
 
   return (

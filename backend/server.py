@@ -246,15 +246,18 @@ async def google_session(request: Request, response: Response):
 
     user = await db.users.find_one({"email": email}, {"_id": 0})
     if not user:
+        # Only allow Google login for users pre-created by admin (except the bootstrap admin email)
+        admin_email = os.environ.get('ADMIN_EMAIL', '').lower()
+        if email != admin_email:
+            raise HTTPException(status_code=403, detail="هذا الحساب غير مصرّح له. يرجى التواصل مع المسؤول لإضافتك أولاً.")
         user_id = f"user_{uuid.uuid4().hex[:12]}"
-        # Auto-admin if matches ADMIN_EMAIL
-        is_admin = email == os.environ.get('ADMIN_EMAIL', '').lower()
         await db.users.insert_one({
             "user_id": user_id,
             "email": email,
             "name": name,
             "picture": picture,
-            "is_admin": is_admin,
+            "is_admin": True,
+            "role": "admin",
             "created_at": now_iso(),
         })
         user = await db.users.find_one({"email": email}, {"_id": 0})
