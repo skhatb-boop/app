@@ -1,0 +1,89 @@
+{
+  "project_context": {
+    "domain": "Finance / Community Loan Fund",
+    "theme": "Light",
+    "archetype": "Organic & Earthy (Archetype 1)",
+    "layout_direction": "RTL (Right-to-Left) - CRITICAL for Arabic UI"
+  },
+  "typography": {
+    "fonts": {
+      "heading": "'Tajawal', sans-serif",
+      "body": "'IBM Plex Sans Arabic', sans-serif"
+    },
+    "hierarchy": {
+      "h1": "text-4xl tracking-tight font-bold",
+      "h2": "text-2xl tracking-tight font-semibold",
+      "h3": "text-xl tracking-tight font-medium",
+      "body": "text-base leading-relaxed",
+      "labels": "text-sm uppercase tracking-wide font-medium"
+    },
+    "setup_instructions": "Import Google Fonts in index.css: @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Tajawal:wght@400;500;700;800&display=swap'); Apply to body and headings."
+  },
+  "colors": {
+    "description": "Warm, earthy, and grounded palette to build trust for a community fund. Strictly avoiding cold 'fintech blue' or dark mode.",
+    "variables": {
+      "background": "40 33% 98%", 
+      "foreground": "160 20% 15%",
+      "card": "0 0% 100%",
+      "card-foreground": "160 20% 15%",
+      "primary": "160 30% 25%", 
+      "primary-foreground": "0 0% 100%",
+      "secondary": "160 20% 92%",
+      "secondary-foreground": "160 30% 25%",
+      "accent": "15 60% 50%", 
+      "accent-foreground": "0 0% 100%",
+      "destructive": "0 70% 50%",
+      "destructive-foreground": "0 0% 100%",
+      "muted": "40 20% 93%",
+      "muted-foreground": "160 10% 40%",
+      "border": "40 15% 90%",
+      "input": "40 15% 90%",
+      "ring": "160 30% 25%",
+      "radius": "0.5rem"
+    }
+  },
+  "layout_and_spacing": {
+    "grid_system": "MODE B: THE CONTROL ROOM GRID (Dashboards). Tight gaps (gap-6). RTL prioritized.",
+    "spacing_scale": "Generous spacing. Cards must have p-6 or p-8 padding.",
+    "rtl_guidelines": [
+      "Root html element MUST have dir='rtl' and lang='ar'",
+      "Sidebar belongs on the RIGHT side.",
+      "Use Tailwind logical properties like ms-4 (margin-inline-start) instead of ml-4, pe-4 instead of pr-4.",
+      "Icons should mirror if they imply direction."
+    ],
+    "surfaces": "Neumorphic/Tactile flat variant. Flat background, 1px subtle border, soft ambient shadow. Max 8px border-radius."
+  },
+  "components": {
+    "cards": "Use Shadcn Card component. Remove generic heavy shadows. Add border-black/5 and shadow-sm.",
+    "tables": "RTL-aware Shadcn Table. Text aligned to the right. Use secondary background for table headers.",
+    "buttons": "Shadcn Button. Rounded-md. Hover state must explicitly change background and keep contrast high.",
+    "forms": "Use Shadcn Form, Input, Select. Labels aligned right."
+  },
+  "media": {
+    "image_urls": {
+      "login_background": {
+        "url": "https://images.pexels.com/photos/889996/pexels-photo-889996.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Bright modern office interior, used for the login page hero/background to create an inviting professional tone."
+      },
+      "dashboard_empty_state": {
+        "url": "https://images.unsplash.com/photo-1704310546522-59f10c7ec294?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzN8MHwxfHNlYXJjaHwyfHxlbXB0eSUyMG9mZmljZSUyMG1pbmltYWxpc3QlMjBwbGFudHxlbnwwfHx8fDE3Nzk5Mjk4OTF8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Minimalist plant on table. Use for 'No loans yet' or 'No contributors' empty states."
+      },
+      "reports_header": {
+        "url": "https://images.unsplash.com/photo-1707157284454-553ef0a4ed0d?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzN8MHwxfHNlYXJjaHwxfHxjb21tdW5pdHklMjBhY2NvdW50aW5nJTIwZGVza3xlbnwwfHx8fDE3Nzk5Mjk4OTF8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Office desk with financial charts. Used as an accent image in the reports section or PDF cover."
+      }
+    }
+  },
+  "icons": "lucide-react (ensure they render correctly in RTL, flip arrows if needed)",
+  "instructions_to_main_agent": [
+    "MUST configure <html> tag with dir='rtl' and lang='ar'.",
+    "MUST override default Shadcn LTR tendencies by using logical utility classes (ms-*, me-*, ps-*, pe-*, start-*, end-*).",
+    "Add data-testid attributes to all form inputs, buttons, and dashboard metric cards. Convention: kebab-case, role-based.",
+    "Ensure all numeric fields support formatting for USD but within an Arabic context (e.g. 1,000$).",
+    "Implement IBM Plex Sans Arabic and Tajawal fonts correctly.",
+    "Keep the UI 'cardless' or use very subtle borders. Let typography define the hierarchy.",
+    "Use standard .js files for React components, no .tsx.",
+    "Follow the 'Organic & Earthy' Archetype. DO NOT USE blue/fintech default colors."
+  ]
+}
