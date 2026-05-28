@@ -59,6 +59,16 @@ export default function Users() {
         </Button>
       </header>
 
+      <Card className="p-6 bg-secondary/30">
+        <h2 className="text-lg font-semibold mb-2">رابط عرض عام للوحة الرئيسية</h2>
+        <p className="text-sm text-muted-foreground mb-3">شارك هذا الرابط مع الأعضاء لعرض إحصائيات الصندوق بدون تسجيل دخول:</p>
+        <div className="flex gap-2">
+          <Input value={`${window.location.origin}/public`} readOnly className="font-mono text-sm" data-testid="public-link" />
+          <Button onClick={()=>{navigator.clipboard.writeText(`${window.location.origin}/public`);toast.success("تم نسخ الرابط");}}>نسخ</Button>
+          <Button variant="outline" onClick={()=>window.open(`${window.location.origin}/public`,"_blank")}>فتح</Button>
+        </div>
+      </Card>
+
       <Card className="p-6">
         <h2 className="text-xl font-semibold font-heading mb-4 flex items-center gap-2">
           <UserPlus className="w-5 h-5" /> إضافة مستخدم جديد

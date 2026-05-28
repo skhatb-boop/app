@@ -707,6 +707,37 @@ async def audit_export_excel(user=Depends(get_current_user)):
         headers={'Content-Disposition': 'attachment; filename="audit-log.xlsx"'})
 
 
+@api_router.get("/public/summary")
+async def public_summary():
+    """Public read-only dashboard - no auth."""
+    return await reports_summary.__wrapped__(user={"is_admin": False, "role": "viewer"}) if False else await _public_summary_impl()
+
+
+async def _public_summary_impl():
+    contributors = await db.contributors.find({}, {"_id": 0}).to_list(2000)
+    loans = await db.loans.find({}, {"_id": 0}).to_list(2000)
+    total_contributions = sum(sum(float(x.get("amount", 0)) for x in c.get("contributions", [])) for c in contributors)
+    total_loaned = 0.0; total_repaid = 0.0; active = 0; closed = 0; late_count = 0
+    for ln in loans:
+        meta = compute_loan_meta(ln)
+        total_loaned += float(ln.get("total_amount", 0))
+        total_repaid += meta["paid_amount"]
+        if meta["status"] == "closed": closed += 1
+        else: active += 1
+        if meta["is_late"]: late_count += 1
+    return {
+        "fund_name": "صندوق الخطيب للقروض المستردة",
+        "established": 2024,
+        "total_contributions": round(total_contributions, 2),
+        "total_loaned": round(total_loaned, 2),
+        "total_repaid": round(total_repaid, 2),
+        "available_balance": round(total_contributions - (total_loaned - total_repaid), 2),
+        "outstanding": round(total_loaned - total_repaid, 2),
+        "loans_total": len(loans), "loans_active": active, "loans_closed": closed,
+        "contributors_count": len(contributors), "late_count": late_count,
+    }
+
+
 @api_router.get("/users")
 async def list_users(user=Depends(get_current_user)):
     if not user.get("is_admin"):

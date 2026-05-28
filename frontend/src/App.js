@@ -11,6 +11,7 @@ import LatePayers from "@/pages/LatePayers";
 import Reports from "@/pages/Reports";
 import AuditLog from "@/pages/AuditLog";
 import Users from "@/pages/Users";
+import PublicDashboard from "@/pages/PublicDashboard";
 import Layout from "@/components/Layout";
 
 function Protected({ children }) {
@@ -31,6 +32,7 @@ function AppRouter() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/public" element={<PublicDashboard />} />
       <Route element={<Protected><Layout /></Protected>}>
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<Dashboard />} />
