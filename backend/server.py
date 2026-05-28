@@ -760,19 +760,34 @@ async def import_loans(request: Request, user=Depends(get_current_user)):
     created = 0; errors = []
     for r in rows:
         try:
-            name = (r.get("borrower_name") or r.get("المقترض") or r.get("name") or r.get("الاسم") or "").strip()
+            # Accept multiple column name variants
+            name = (r.get("borrower_name") or r.get("المقترض") or r.get("الاسم")
+                    or r.get("اسم المقترض") or r.get("name") or "").strip()
             if not name: continue
-            total = float(r.get("total_amount") or r.get("المبلغ") or r.get("total") or 0)
-            monthly = float(r.get("monthly_installment") or r.get("القسط") or r.get("monthly") or 0)
-            if total <= 0 or monthly <= 0: continue
+            total = float(r.get("total_amount") or r.get("المبلغ") or r.get("مبلغ القرض")
+                          or r.get("القرض") or r.get("total") or 0)
+            remaining_in = r.get("المتبقي") or r.get("الباقي") or r.get("remaining")
+            already_paid = 0
+            if remaining_in not in (None, ""):
+                try: already_paid = max(total - float(remaining_in), 0)
+                except: already_paid = 0
+            status_in = str(r.get("الحالة") or r.get("status") or "").strip()
+            is_closed = status_in in ("منتهي", "منتهى", "مسدد", "مغلق", "closed", "done")
+            start_date = str(r.get("التاريخ") or r.get("تاريخ البدء") or r.get("start_date") or now_iso())
+            payments = []
+            if is_closed and total > 0:
+                payments = [{"id": uuid.uuid4().hex[:10], "amount": total, "date": start_date, "note": "قرض منتهي (مستورد)"}]
+            elif already_paid > 0:
+                payments = [{"id": uuid.uuid4().hex[:10], "amount": already_paid, "date": start_date, "note": "مدفوعات سابقة (مستورد)"}]
             lid = f"loan_{uuid.uuid4().hex[:12]}"
             doc = {
                 "loan_id": lid, "borrower_name": name,
                 "phone": str(r.get("phone") or r.get("الهاتف") or ""),
-                "total_amount": total, "monthly_installment": monthly,
-                "start_date": str(r.get("start_date") or r.get("تاريخ البدء") or now_iso()),
+                "total_amount": total, "monthly_installment": float(r.get("القسط") or r.get("monthly_installment") or 0),
+                "start_date": start_date,
                 "notes": str(r.get("notes") or r.get("ملاحظات") or ""),
-                "contributor_id": None, "payments": [], "status": "active",
+                "contributor_id": None, "payments": payments,
+                "status": "closed" if is_closed else "active",
                 "created_at": now_iso(),
             }
             await db.loans.insert_one(doc)
