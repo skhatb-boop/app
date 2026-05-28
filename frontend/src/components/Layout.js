@@ -71,7 +71,7 @@ export default function Layout() {
       </aside>
 
       {/* Main content - margin-right for RTL sidebar */}
-      <main className="me-64 min-h-screen">
+      <main className="ms-64 min-h-screen">
         <Outlet />
       </main>
     </div>
