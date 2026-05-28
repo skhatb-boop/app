@@ -68,8 +68,12 @@ export default function Users() {
           <div><Label>البريد الإلكتروني</Label><Input type="email" required value={form.email} onChange={(e)=>setForm({...form,email:e.target.value})} data-testid="input-user-email" /></div>
           <div><Label>كلمة المرور</Label><Input type="password" required minLength={6} value={form.password} onChange={(e)=>setForm({...form,password:e.target.value})} data-testid="input-user-password" /></div>
           <div className="flex items-center gap-3 mt-6">
-            <Switch checked={form.is_admin} onCheckedChange={(v)=>setForm({...form,is_admin:v})} data-testid="switch-admin" />
-            <Label>صلاحيات مسؤول</Label>
+            <Label className="whitespace-nowrap">الصلاحية:</Label>
+            <select value={form.role || (form.is_admin?"admin":"viewer")} onChange={(e)=>setForm({...form,role:e.target.value,is_admin:e.target.value==="admin"})} className="border border-border rounded-md px-3 py-2 bg-background flex-1" data-testid="select-role">
+              <option value="viewer">مشاهد فقط</option>
+              <option value="editor">محرر</option>
+              <option value="admin">مسؤول</option>
+            </select>
           </div>
           <div className="md:col-span-2"><Button type="submit" data-testid="btn-create-user">إنشاء المستخدم</Button></div>
         </form>
@@ -90,7 +94,7 @@ export default function Users() {
               <TableRow key={u.user_id}>
                 <TableCell className="font-medium">{u.name}</TableCell>
                 <TableCell>{u.email}</TableCell>
-                <TableCell>{u.is_admin ? <Badge className="bg-primary text-primary-foreground">مسؤول</Badge> : <Badge variant="secondary">مستخدم</Badge>}</TableCell>
+                <TableCell>{u.role === "admin" || u.is_admin ? <Badge className="bg-primary text-primary-foreground">مسؤول</Badge> : u.role === "editor" ? <Badge className="bg-[hsl(15_60%_50%)] text-white">محرر</Badge> : <Badge variant="secondary">مشاهد</Badge>}</TableCell>
                 <TableCell>
                   <Button size="sm" variant="ghost" className="text-destructive" onClick={()=>remove(u.user_id)} data-testid={`btn-del-user-${u.user_id}`}>
                     <Trash2 className="w-4 h-4" />

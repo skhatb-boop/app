@@ -36,6 +36,23 @@ class UserCreateIn(BaseModel):
     password: str
     name: Optional[str] = ""
     is_admin: Optional[bool] = False
+    role: Optional[str] = None  # 'admin' | 'editor' | 'viewer'
+
+
+def get_role(u):
+    if not u: return "viewer"
+    if u.get("role"): return u["role"]
+    return "admin" if u.get("is_admin") else "viewer"
+
+
+def require_editor(u):
+    if get_role(u) == "viewer":
+        raise HTTPException(403, "صلاحيات تحرير مطلوبة")
+
+
+def require_admin(u):
+    if get_role(u) != "admin":
+        raise HTTPException(403, "صلاحيات مسؤول مطلوبة")
 
 
 class ContributorCreate(BaseModel):
@@ -276,6 +293,7 @@ async def logout(request: Request, response: Response):
 # ============ CONTRIBUTORS ============
 @api_router.post("/contributors")
 async def create_contributor(payload: ContributorCreate, user=Depends(get_current_user)):
+    require_editor(user)
     cid = f"ctr_{uuid.uuid4().hex[:12]}"
     join_date = payload.join_date or now_iso()
     doc = {
@@ -317,6 +335,7 @@ async def get_contributor(cid: str, user=Depends(get_current_user)):
 
 @api_router.patch("/contributors/{cid}")
 async def update_contributor(cid: str, payload: ContributorUpdate, user=Depends(get_current_user)):
+    require_editor(user)
     update = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update:
         raise HTTPException(400, "لا يوجد تغيير")
@@ -328,6 +347,7 @@ async def update_contributor(cid: str, payload: ContributorUpdate, user=Depends(
 
 @api_router.delete("/contributors/{cid}")
 async def delete_contributor(cid: str, user=Depends(get_current_user)):
+    require_editor(user)
     res = await db.contributors.delete_one({"contributor_id": cid})
     if res.deleted_count == 0:
         raise HTTPException(404, "غير موجود")
@@ -336,6 +356,7 @@ async def delete_contributor(cid: str, user=Depends(get_current_user)):
 
 @api_router.post("/contributors/{cid}/contributions")
 async def add_contribution(cid: str, payload: ContributionAdd, user=Depends(get_current_user)):
+    require_editor(user)
     entry = {
         "id": uuid.uuid4().hex[:10],
         "amount": float(payload.amount),
@@ -353,6 +374,7 @@ async def add_contribution(cid: str, payload: ContributionAdd, user=Depends(get_
 
 @api_router.patch("/contributors/{cid}/contributions/{entry_id}")
 async def edit_contribution(cid: str, entry_id: str, payload: ContributionEdit, user=Depends(get_current_user)):
+    require_editor(user)
     update_fields = {}
     if payload.amount is not None:
         update_fields["contributions.$.amount"] = float(payload.amount)
@@ -374,6 +396,7 @@ async def edit_contribution(cid: str, entry_id: str, payload: ContributionEdit, 
 
 @api_router.delete("/contributors/{cid}/contributions/{entry_id}")
 async def remove_contribution(cid: str, entry_id: str, user=Depends(get_current_user)):
+    require_editor(user)
     res = await db.contributors.update_one(
         {"contributor_id": cid}, {"$pull": {"contributions": {"id": entry_id}}}
     )
@@ -386,6 +409,7 @@ async def remove_contribution(cid: str, entry_id: str, user=Depends(get_current_
 # ============ LOANS ============
 @api_router.post("/loans")
 async def create_loan(payload: LoanCreate, user=Depends(get_current_user)):
+    require_editor(user)
     lid = f"loan_{uuid.uuid4().hex[:12]}"
     doc = {
         "loan_id": lid,
@@ -470,6 +494,7 @@ async def get_loan(lid: str, user=Depends(get_current_user)):
 
 @api_router.patch("/loans/{lid}")
 async def update_loan(lid: str, payload: LoanUpdate, user=Depends(get_current_user)):
+    require_editor(user)
     update = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update:
         raise HTTPException(400, "لا يوجد تغيير")
@@ -482,6 +507,7 @@ async def update_loan(lid: str, payload: LoanUpdate, user=Depends(get_current_us
 
 @api_router.delete("/loans/{lid}")
 async def delete_loan(lid: str, user=Depends(get_current_user)):
+    require_editor(user)
     res = await db.loans.delete_one({"loan_id": lid})
     if res.deleted_count == 0:
         raise HTTPException(404, "غير موجود")
@@ -491,6 +517,7 @@ async def delete_loan(lid: str, user=Depends(get_current_user)):
 
 @api_router.post("/loans/{lid}/payments")
 async def add_payment(lid: str, payload: PaymentCreate, user=Depends(get_current_user)):
+    require_editor(user)
     loan = await db.loans.find_one({"loan_id": lid}, {"_id": 0})
     if not loan:
         raise HTTPException(404, "القرض غير موجود")
@@ -510,6 +537,7 @@ async def add_payment(lid: str, payload: PaymentCreate, user=Depends(get_current
 
 @api_router.patch("/loans/{lid}/payments/{pid}")
 async def edit_payment(lid: str, pid: str, payload: PaymentEdit, user=Depends(get_current_user)):
+    require_editor(user)
     update_fields = {}
     if payload.amount is not None:
         update_fields["payments.$.amount"] = float(payload.amount)
@@ -534,6 +562,7 @@ async def edit_payment(lid: str, pid: str, payload: PaymentEdit, user=Depends(ge
 
 @api_router.delete("/loans/{lid}/payments/{pid}")
 async def delete_payment(lid: str, pid: str, user=Depends(get_current_user)):
+    require_editor(user)
     res = await db.loans.update_one(
         {"loan_id": lid}, {"$pull": {"payments": {"id": pid}}}
     )
@@ -658,6 +687,26 @@ async def get_audit(limit: int = 200, user=Depends(get_current_user)):
     return items
 
 
+@api_router.get("/audit/export/excel")
+async def audit_export_excel(user=Depends(get_current_user)):
+    import xlsxwriter
+    items = await db.audit_logs.find({}, {"_id": 0}).sort("timestamp", -1).to_list(5000)
+    output = io.BytesIO()
+    wb = xlsxwriter.Workbook(output, {'in_memory': True})
+    bold = wb.add_format({'bold': True, 'bg_color': '#E1EBE5'})
+    ws = wb.add_worksheet('Audit Log')
+    ws.write_row(0, 0, ['Timestamp', 'User Email', 'User Name', 'Action', 'Entity', 'Entity ID', 'Details'], bold)
+    for i, a in enumerate(items, 1):
+        ws.write_row(i, 0, [
+            a.get('timestamp',''), a.get('user_email',''), a.get('user_name',''),
+            a.get('action',''), a.get('entity',''), a.get('entity_id',''),
+            str(a.get('details', {})),
+        ])
+    wb.close(); output.seek(0)
+    return StreamingResponse(output, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': 'attachment; filename="audit-log.xlsx"'})
+
+
 @api_router.get("/users")
 async def list_users(user=Depends(get_current_user)):
     if not user.get("is_admin"):
@@ -676,13 +725,15 @@ async def create_user(payload: UserCreateIn, user=Depends(get_current_user)):
         raise HTTPException(400, "البريد الإلكتروني مستخدم")
     pwd_hash = bcrypt.hashpw(payload.password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
     user_id = f"user_{uuid.uuid4().hex[:12]}"
+    role = payload.role if payload.role in ("admin","editor","viewer") else ("admin" if payload.is_admin else "viewer")
     await db.users.insert_one({
         "user_id": user_id, "email": email, "name": payload.name or email,
-        "picture": "", "password_hash": pwd_hash, "is_admin": bool(payload.is_admin),
+        "picture": "", "password_hash": pwd_hash,
+        "is_admin": role == "admin", "role": role,
         "created_at": now_iso(),
     })
-    await audit(user, "create", "user", user_id, {"email": email, "is_admin": payload.is_admin})
-    return {"user_id": user_id, "email": email, "name": payload.name, "is_admin": payload.is_admin}
+    await audit(user, "create", "user", user_id, {"email": email, "role": role})
+    return {"user_id": user_id, "email": email, "name": payload.name, "role": role, "is_admin": role == "admin"}
 
 
 @api_router.delete("/users/{uid}")

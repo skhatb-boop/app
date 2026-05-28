@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { api, fmtDate } from "@/lib/api";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { History } from "lucide-react";
+import { History, FileSpreadsheet } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 const ACTION_LABEL = {
   create: "إنشاء",
@@ -41,7 +42,7 @@ export default function AuditLog() {
         <p className="text-muted-foreground">سجل كامل لكل العمليات: من قام بها ومتى وعلى ماذا</p>
       </header>
 
-      <div className="flex gap-2">
+      <div className="flex gap-2 items-center flex-wrap">
         {["all", "contributor", "loan"].map((f) => (
           <button key={f} onClick={() => setFilter(f)}
             className={`px-4 py-1.5 rounded-md text-sm border transition ${filter === f ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-secondary"}`}
@@ -49,6 +50,13 @@ export default function AuditLog() {
             {f === "all" ? "الكل" : f === "contributor" ? "المساهمون" : "القروض"}
           </button>
         ))}
+        <Button variant="outline" size="sm" className="me-auto" onClick={async()=>{
+          const res = await api.get("/audit/export/excel", { responseType: "blob" });
+          const u = URL.createObjectURL(new Blob([res.data]));
+          const a = document.createElement("a"); a.href=u; a.download="audit-log.xlsx"; a.click(); URL.revokeObjectURL(u);
+        }} data-testid="btn-audit-excel">
+          <FileSpreadsheet className="w-4 h-4 ms-2" /> تصدير Excel
+        </Button>
       </div>
 
       <div className="bg-card border border-border rounded-xl overflow-hidden">
