@@ -710,6 +710,65 @@ async def audit_export_excel(user=Depends(get_current_user)):
         headers={'Content-Disposition': 'attachment; filename="audit-log.xlsx"'})
 
 
+@api_router.post("/import/contributors")
+async def import_contributors(request: Request, user=Depends(get_current_user)):
+    require_editor(user)
+    body = await request.json()
+    rows = body.get("rows", [])
+    created = 0; errors = []
+    for r in rows:
+        try:
+            name = (r.get("name") or r.get("الاسم") or "").strip()
+            if not name: continue
+            amount = float(r.get("amount") or r.get("المبلغ") or r.get("initial_amount") or 0)
+            cid = f"ctr_{uuid.uuid4().hex[:12]}"
+            doc = {
+                "contributor_id": cid, "name": name,
+                "phone": str(r.get("phone") or r.get("الهاتف") or ""),
+                "notes": str(r.get("notes") or r.get("ملاحظات") or ""),
+                "join_date": str(r.get("join_date") or r.get("تاريخ الانضمام") or now_iso()),
+                "contributions": [{"id": uuid.uuid4().hex[:10], "amount": amount,
+                                   "date": str(r.get("date") or r.get("التاريخ") or now_iso()),
+                                   "note": "استيراد من Excel"}] if amount > 0 else [],
+                "created_at": now_iso(),
+            }
+            await db.contributors.insert_one(doc)
+            created += 1
+        except Exception as e: errors.append(str(e))
+    await audit(user, "create", "contributor", "import", {"imported": created, "errors": len(errors)})
+    return {"imported": created, "errors": errors}
+
+
+@api_router.post("/import/loans")
+async def import_loans(request: Request, user=Depends(get_current_user)):
+    require_editor(user)
+    body = await request.json()
+    rows = body.get("rows", [])
+    created = 0; errors = []
+    for r in rows:
+        try:
+            name = (r.get("borrower_name") or r.get("المقترض") or r.get("name") or r.get("الاسم") or "").strip()
+            if not name: continue
+            total = float(r.get("total_amount") or r.get("المبلغ") or r.get("total") or 0)
+            monthly = float(r.get("monthly_installment") or r.get("القسط") or r.get("monthly") or 0)
+            if total <= 0 or monthly <= 0: continue
+            lid = f"loan_{uuid.uuid4().hex[:12]}"
+            doc = {
+                "loan_id": lid, "borrower_name": name,
+                "phone": str(r.get("phone") or r.get("الهاتف") or ""),
+                "total_amount": total, "monthly_installment": monthly,
+                "start_date": str(r.get("start_date") or r.get("تاريخ البدء") or now_iso()),
+                "notes": str(r.get("notes") or r.get("ملاحظات") or ""),
+                "contributor_id": None, "payments": [], "status": "active",
+                "created_at": now_iso(),
+            }
+            await db.loans.insert_one(doc)
+            created += 1
+        except Exception as e: errors.append(str(e))
+    await audit(user, "create", "loan", "import", {"imported": created, "errors": len(errors)})
+    return {"imported": created, "errors": errors}
+
+
 @api_router.get("/public/summary")
 async def public_summary():
     """Public read-only dashboard - no auth."""

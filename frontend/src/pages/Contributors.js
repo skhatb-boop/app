@@ -7,7 +7,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, PlusCircle, X, FileDown } from "lucide-react";
+import { Plus, Pencil, Trash2, PlusCircle, X, FileDown, Upload } from "lucide-react";
+import * as XLSX from "xlsx";
 import { exportContributorStatement } from "@/lib/statement";
 
 export default function Contributors() {
@@ -115,8 +116,7 @@ export default function Contributors() {
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button data-testid="btn-add-contributor"><Plus className="w-4 h-4 ms-2" />إضافة مساهم</Button>
-          </DialogTrigger>
-          <DialogContent>
+          </DialogTrigger>          <DialogContent>
             <DialogHeader><DialogTitle>إضافة مساهم جديد</DialogTitle></DialogHeader>
             <form onSubmit={createContributor} className="space-y-4">
               <div>
@@ -148,6 +148,18 @@ export default function Contributors() {
       <div className="flex gap-3 items-center">
         <Input placeholder="بحث بالاسم أو الهاتف..." value={search} onChange={(e)=>setSearch(e.target.value)} className="max-w-sm" data-testid="input-search-contributors" />
         <span className="text-sm text-muted-foreground">{filteredItems.length} / {items.length}</span>
+        <label className="me-auto inline-flex items-center gap-2 px-4 py-2 border border-border rounded-md cursor-pointer hover:bg-secondary text-sm" data-testid="btn-import-contribs">
+          <Upload className="w-4 h-4" /> استيراد من Excel
+          <input type="file" accept=".xlsx,.xls,.xlsm,.csv" className="hidden" onChange={async (e) => {
+            const file = e.target.files?.[0]; if (!file) return;
+            const buf = await file.arrayBuffer();
+            const wb = XLSX.read(buf, { type: "array" });
+            const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+            try { const res = await api.post("/import/contributors", { rows }); toast.success(`تم استيراد ${res.data.imported} مساهم`); load(); }
+            catch (err) { toast.error("فشل الاستيراد"); }
+            e.target.value = "";
+          }} />
+        </label>
       </div>
 
       <div className="bg-card border border-border rounded-xl overflow-hidden">

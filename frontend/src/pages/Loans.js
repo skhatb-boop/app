@@ -9,7 +9,8 @@ import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, DollarSign, X, FileDown } from "lucide-react";
+import { Plus, Pencil, Trash2, DollarSign, X, FileDown, Upload } from "lucide-react";
+import * as XLSX from "xlsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { exportLoanStatement } from "@/lib/statement";
 
@@ -184,6 +185,18 @@ export default function Loans() {
           ))}
         </div>
         <span className="text-sm text-muted-foreground">{filteredLoans.length} / {items.length}</span>
+        <label className="me-auto inline-flex items-center gap-2 px-4 py-2 border border-border rounded-md cursor-pointer hover:bg-secondary text-sm" data-testid="btn-import-loans">
+          <Upload className="w-4 h-4" /> استيراد من Excel
+          <input type="file" accept=".xlsx,.xls,.xlsm,.csv" className="hidden" onChange={async (e) => {
+            const file = e.target.files?.[0]; if (!file) return;
+            const buf = await file.arrayBuffer();
+            const wb = XLSX.read(buf, { type: "array" });
+            const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+            try { const res = await api.post("/import/loans", { rows }); toast.success(`تم استيراد ${res.data.imported} قرض`); load(); }
+            catch (err) { toast.error("فشل الاستيراد"); }
+            e.target.value = "";
+          }} />
+        </label>
       </div>
 
       <div className="bg-card border border-border rounded-xl overflow-hidden">
