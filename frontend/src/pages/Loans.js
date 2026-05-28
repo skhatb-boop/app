@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, DollarSign, X, FileDown } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { exportLoanStatement } from "@/lib/statement";
 
 export default function Loans() {
@@ -21,7 +22,8 @@ export default function Loans() {
   const [selected, setSelected] = useState(null);
 
   const today = new Date().toISOString().slice(0, 10);
-  const [form, setForm] = useState({ borrower_name: "", phone: "", total_amount: "", monthly_installment: "", start_date: today, notes: "" });
+  const [form, setForm] = useState({ borrower_name: "", phone: "", total_amount: "", monthly_installment: "", start_date: today, notes: "", contributor_id: "" });
+  const [contributors, setContributors] = useState([]);
   const [editForm, setEditForm] = useState({});
   const [payment, setPayment] = useState({ amount: "", note: "" });
   const [payEditOpen, setPayEditOpen] = useState(false);
@@ -47,7 +49,10 @@ export default function Loans() {
     const r = await api.get("/loans");
     setItems(r.data);
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    api.get("/contributors").then((r) => setContributors(r.data)).catch(() => {});
+  }, []);
 
   const create = async (e) => {
     e.preventDefault();
@@ -57,9 +62,10 @@ export default function Loans() {
         ...form,
         total_amount: parseFloat(form.total_amount),
         monthly_installment: parseFloat(form.monthly_installment),
+        contributor_id: form.contributor_id || null,
       });
       toast.success("تمت إضافة القرض");
-      setForm({ borrower_name: "", phone: "", total_amount: "", monthly_installment: "", start_date: today, notes: "" });
+      setForm({ borrower_name: "", phone: "", total_amount: "", monthly_installment: "", start_date: today, notes: "", contributor_id: "" });
       setOpen(false);
       load();
     } catch (err) { toast.error(err.response?.data?.detail || "خطأ"); }
@@ -125,6 +131,19 @@ export default function Loans() {
               <div><Label>اسم المقترض</Label>
                 <Input value={form.borrower_name} onChange={(e) => setForm({ ...form, borrower_name: e.target.value })} required data-testid="input-loan-borrower" />
               </div>
+              <div><Label>ربط بمساهم (اختياري)</Label>
+                <Select value={form.contributor_id || "none"} onValueChange={(v) => {
+                  if (v === "none") return setForm({ ...form, contributor_id: "" });
+                  const c = contributors.find((x) => x.contributor_id === v);
+                  setForm({ ...form, contributor_id: v, borrower_name: c?.name || form.borrower_name, phone: c?.phone || form.phone });
+                }}>
+                  <SelectTrigger data-testid="select-contributor"><SelectValue placeholder="غير مرتبط بمساهم" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">غير مرتبط</SelectItem>
+                    {contributors.map((c) => (<SelectItem key={c.contributor_id} value={c.contributor_id}>{c.name}</SelectItem>))}
+                  </SelectContent>
+                </Select>
+              </div>
               <div><Label>الهاتف</Label>
                 <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
               </div>
@@ -171,7 +190,10 @@ export default function Loans() {
                 <TableRow key={l.loan_id} className="cursor-pointer hover:bg-secondary/30"
                   onClick={() => { setSelected(l); setDetailOpen(true); }}
                   data-testid={`row-loan-${l.loan_id}`}>
-                  <TableCell className="font-medium">{l.borrower_name}</TableCell>
+                  <TableCell className="font-medium">
+                    {l.borrower_name}
+                    {l.contributor_name && <div className="text-xs text-muted-foreground">مساهم: {l.contributor_name}</div>}
+                  </TableCell>
                   <TableCell>{fmtUSD(l.total_amount)}</TableCell>
                   <TableCell>{fmtUSD(l.monthly_installment)}</TableCell>
                   <TableCell className="text-[hsl(140_50%_30%)]">{fmtUSD(l.paid_amount)}</TableCell>

@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Users, HandCoins, AlertTriangle, FileBarChart2, LogOut, Wallet } from "lucide-react";
+import { LayoutDashboard, Users, HandCoins, AlertTriangle, FileBarChart2, LogOut, Wallet, History } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 
@@ -9,6 +9,7 @@ const items = [
   { to: "/loans", label: "القروض", icon: HandCoins, tid: "nav-loans" },
   { to: "/late", label: "المتأخرون", icon: AlertTriangle, tid: "nav-late" },
   { to: "/reports", label: "التقارير", icon: FileBarChart2, tid: "nav-reports" },
+  { to: "/audit", label: "سجل التعديلات", icon: History, tid: "nav-audit" },
 ];
 
 export default function Layout() {

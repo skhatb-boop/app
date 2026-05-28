@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { api, fmtUSD, fmtDate } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
-import { Printer, FileSpreadsheet, FileText } from "lucide-react";
+import { Printer, FileSpreadsheet, FileText, BarChart3 } from "lucide-react";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from "recharts";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 
@@ -11,6 +12,12 @@ export default function Reports() {
   const [loans, setLoans] = useState([]);
   const [contributors, setContributors] = useState([]);
   const [late, setLate] = useState([]);
+  const [year, setYear] = useState(new Date().getFullYear());
+  const [yearly, setYearly] = useState(null);
+
+  useEffect(() => {
+    api.get(`/reports/yearly?year=${year}`).then((r) => setYearly(r.data)).catch(() => {});
+  }, [year]);
 
   useEffect(() => {
     (async () => {
@@ -83,6 +90,52 @@ export default function Reports() {
           <Button onClick={downloadExcel} data-testid="btn-excel"><FileSpreadsheet className="w-4 h-4 ms-2" />Excel</Button>
         </div>
       </header>
+
+      {yearly && (
+        <section className="bg-card border border-border rounded-xl p-6">
+          <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
+            <h2 className="text-2xl font-semibold font-heading flex items-center gap-2">
+              <BarChart3 className="w-6 h-6 text-primary" /> التقرير السنوي
+            </h2>
+            <div className="flex gap-2 items-center no-print">
+              <label className="text-sm text-muted-foreground">السنة:</label>
+              <select value={year} onChange={(e) => setYear(parseInt(e.target.value))}
+                className="border border-border rounded-md px-3 py-1.5 bg-background"
+                data-testid="select-year">
+                {[2024, 2025, 2026, 2027].map((y) => <option key={y} value={y}>{y}</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3 mb-6">
+            <div className="bg-secondary/40 p-3 rounded">
+              <div className="text-xs text-muted-foreground">إجمالي المساهمات في {yearly.year}</div>
+              <div className="text-xl font-bold text-primary">{fmtUSD(yearly.totals.contributions)}</div>
+            </div>
+            <div className="bg-secondary/40 p-3 rounded">
+              <div className="text-xs text-muted-foreground">إجمالي القروض الممنوحة</div>
+              <div className="text-xl font-bold text-[hsl(15_60%_45%)]">{fmtUSD(yearly.totals.loans)}</div>
+            </div>
+            <div className="bg-secondary/40 p-3 rounded">
+              <div className="text-xs text-muted-foreground">إجمالي المسدد</div>
+              <div className="text-xl font-bold text-[hsl(140_50%_30%)]">{fmtUSD(yearly.totals.payments)}</div>
+            </div>
+          </div>
+          <div style={{ width: "100%", height: 340 }}>
+            <ResponsiveContainer>
+              <BarChart data={yearly.data} margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e6ddd2" />
+                <XAxis dataKey="month" tick={{ fontSize: 12 }} reversed />
+                <YAxis tick={{ fontSize: 12 }} orientation="right" />
+                <Tooltip />
+                <Legend />
+                <Bar dataKey="contributions" name="المساهمات" fill="hsl(160, 30%, 25%)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="loans" name="القروض" fill="hsl(15, 60%, 50%)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="payments" name="التسديدات" fill="hsl(140, 50%, 40%)" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+      )}
 
       {summary && (
         <section className="bg-card border border-border rounded-xl p-6">

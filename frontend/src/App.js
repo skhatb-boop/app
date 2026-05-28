@@ -9,6 +9,7 @@ import Contributors from "@/pages/Contributors";
 import Loans from "@/pages/Loans";
 import LatePayers from "@/pages/LatePayers";
 import Reports from "@/pages/Reports";
+import AuditLog from "@/pages/AuditLog";
 import Layout from "@/components/Layout";
 
 function Protected({ children }) {
@@ -36,6 +37,7 @@ function AppRouter() {
         <Route path="/loans" element={<Loans />} />
         <Route path="/late" element={<LatePayers />} />
         <Route path="/reports" element={<Reports />} />
+        <Route path="/audit" element={<AuditLog />} />
       </Route>
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>

@@ -64,6 +64,7 @@ class LoanCreate(BaseModel):
     monthly_installment: float
     start_date: str  # ISO
     notes: Optional[str] = ""
+    contributor_id: Optional[str] = None
 
 
 class LoanUpdate(BaseModel):
@@ -73,6 +74,7 @@ class LoanUpdate(BaseModel):
     monthly_installment: Optional[float] = None
     start_date: Optional[str] = None
     notes: Optional[str] = None
+    contributor_id: Optional[str] = None
 
 
 class PaymentCreate(BaseModel):
@@ -91,6 +93,23 @@ class PaymentEdit(BaseModel):
 # ============ HELPERS ============
 def now_iso():
     return datetime.now(timezone.utc).isoformat()
+
+
+async def audit(user, action, entity, entity_id, details=None):
+    """Record an audit log entry."""
+    try:
+        await db.audit_logs.insert_one({
+            "id": uuid.uuid4().hex,
+            "user_email": (user or {}).get("email", "system"),
+            "user_name": (user or {}).get("name", ""),
+            "action": action,  # create|update|delete|payment_add|payment_edit|payment_delete|contribution_add|contribution_edit|contribution_delete
+            "entity": entity,  # contributor|loan
+            "entity_id": entity_id,
+            "details": details or {},
+            "timestamp": now_iso(),
+        })
+    except Exception:
+        pass
 
 
 def parse_iso(s):
@@ -268,6 +287,7 @@ async def create_contributor(payload: ContributorCreate, user=Depends(get_curren
     }
     await db.contributors.insert_one(doc)
     doc.pop("_id", None)
+    await audit(user, "create", "contributor", cid, {"name": payload.name, "initial_amount": payload.initial_amount})
     return doc
 
 
@@ -320,6 +340,7 @@ async def add_contribution(cid: str, payload: ContributionAdd, user=Depends(get_
     )
     if res.matched_count == 0:
         raise HTTPException(404, "غير موجود")
+    await audit(user, "contribution_add", "contributor", cid, {"entry_id": entry["id"], "amount": entry["amount"]})
     return entry
 
 
@@ -340,6 +361,7 @@ async def edit_contribution(cid: str, entry_id: str, payload: ContributionEdit, 
     )
     if res.matched_count == 0:
         raise HTTPException(404, "غير موجود")
+    await audit(user, "contribution_edit", "contributor", cid, {"entry_id": entry_id, **{k.split('.')[-1]: v for k, v in update_fields.items()}})
     return {"ok": True}
 
 
@@ -350,6 +372,7 @@ async def remove_contribution(cid: str, entry_id: str, user=Depends(get_current_
     )
     if res.matched_count == 0:
         raise HTTPException(404, "غير موجود")
+    await audit(user, "contribution_delete", "contributor", cid, {"entry_id": entry_id})
     return {"ok": True}
 
 
@@ -365,12 +388,14 @@ async def create_loan(payload: LoanCreate, user=Depends(get_current_user)):
         "monthly_installment": float(payload.monthly_installment),
         "start_date": payload.start_date,
         "notes": payload.notes or "",
+        "contributor_id": payload.contributor_id or None,
         "payments": [],
         "status": "active",
         "created_at": now_iso(),
     }
     await db.loans.insert_one(doc)
     doc.pop("_id", None)
+    await audit(user, "create", "loan", lid, {"borrower_name": payload.borrower_name, "total_amount": payload.total_amount})
     return doc
 
 
@@ -413,12 +438,17 @@ def compute_loan_meta(loan: dict):
 @api_router.get("/loans")
 async def list_loans(user=Depends(get_current_user)):
     items = await db.loans.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    # Build contributor name map for linked loans
+    cids = [it.get("contributor_id") for it in items if it.get("contributor_id")]
+    name_map = {}
+    if cids:
+        cursor = db.contributors.find({"contributor_id": {"$in": cids}}, {"_id": 0, "contributor_id": 1, "name": 1})
+        async for c in cursor:
+            name_map[c["contributor_id"]] = c["name"]
     for it in items:
         meta = compute_loan_meta(it)
         it.update(meta)
-        # persist status if changed
-        if it.get("_status_stored") != meta["status"]:
-            await db.loans.update_one({"loan_id": it["loan_id"]}, {"$set": {"status": meta["status"]}})
+        it["contributor_name"] = name_map.get(it.get("contributor_id"))
     return items
 
 
@@ -439,6 +469,7 @@ async def update_loan(lid: str, payload: LoanUpdate, user=Depends(get_current_us
     res = await db.loans.update_one({"loan_id": lid}, {"$set": update})
     if res.matched_count == 0:
         raise HTTPException(404, "غير موجود")
+    await audit(user, "update", "loan", lid, update)
     return {"ok": True}
 
 
@@ -447,6 +478,7 @@ async def delete_loan(lid: str, user=Depends(get_current_user)):
     res = await db.loans.delete_one({"loan_id": lid})
     if res.deleted_count == 0:
         raise HTTPException(404, "غير موجود")
+    await audit(user, "delete", "loan", lid, {})
     return {"ok": True}
 
 
@@ -465,6 +497,7 @@ async def add_payment(lid: str, payload: PaymentCreate, user=Depends(get_current
     loan = await db.loans.find_one({"loan_id": lid}, {"_id": 0})
     meta = compute_loan_meta(loan)
     await db.loans.update_one({"loan_id": lid}, {"$set": {"status": meta["status"]}})
+    await audit(user, "payment_add", "loan", lid, {"entry_id": entry["id"], "amount": entry["amount"]})
     return {"payment": entry, **meta}
 
 
@@ -488,6 +521,7 @@ async def edit_payment(lid: str, pid: str, payload: PaymentEdit, user=Depends(ge
     loan = await db.loans.find_one({"loan_id": lid}, {"_id": 0})
     meta = compute_loan_meta(loan)
     await db.loans.update_one({"loan_id": lid}, {"$set": {"status": meta["status"]}})
+    await audit(user, "payment_edit", "loan", lid, {"entry_id": pid, **{k.split('.')[-1]: v for k, v in update_fields.items()}})
     return {"ok": True}
 
 
@@ -501,6 +535,7 @@ async def delete_payment(lid: str, pid: str, user=Depends(get_current_user)):
     loan = await db.loans.find_one({"loan_id": lid}, {"_id": 0})
     meta = compute_loan_meta(loan)
     await db.loans.update_one({"loan_id": lid}, {"$set": {"status": meta["status"]}})
+    await audit(user, "payment_delete", "loan", lid, {"entry_id": pid})
     return {"ok": True}
 
 
@@ -608,6 +643,52 @@ async def export_excel(user=Depends(get_current_user)):
 @api_router.get("/")
 async def root():
     return {"message": "Loan Fund API"}
+
+
+@api_router.get("/audit")
+async def get_audit(limit: int = 200, user=Depends(get_current_user)):
+    items = await db.audit_logs.find({}, {"_id": 0}).sort("timestamp", -1).to_list(limit)
+    return items
+
+
+@api_router.get("/reports/yearly")
+async def yearly_report(year: int, user=Depends(get_current_user)):
+    """Return monthly aggregates for the given year."""
+    contribs = [0.0] * 12
+    loans_out = [0.0] * 12
+    payments_in = [0.0] * 12
+
+    contributors = await db.contributors.find({}, {"_id": 0}).to_list(2000)
+    for c in contributors:
+        for entry in c.get("contributions", []):
+            d = parse_iso(entry.get("date"))
+            if d and d.year == year:
+                contribs[d.month - 1] += float(entry.get("amount", 0))
+
+    loans = await db.loans.find({}, {"_id": 0}).to_list(2000)
+    for ln in loans:
+        d = parse_iso(ln.get("start_date"))
+        if d and d.year == year:
+            loans_out[d.month - 1] += float(ln.get("total_amount", 0))
+        for p in ln.get("payments", []):
+            pd = parse_iso(p.get("date"))
+            if pd and pd.year == year:
+                payments_in[pd.month - 1] += float(p.get("amount", 0))
+
+    months = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"]
+    data = [
+        {"month": months[i], "contributions": round(contribs[i], 2), "loans": round(loans_out[i], 2), "payments": round(payments_in[i], 2)}
+        for i in range(12)
+    ]
+    return {
+        "year": year,
+        "data": data,
+        "totals": {
+            "contributions": round(sum(contribs), 2),
+            "loans": round(sum(loans_out), 2),
+            "payments": round(sum(payments_in), 2),
+        }
+    }
 
 
 # Include router
