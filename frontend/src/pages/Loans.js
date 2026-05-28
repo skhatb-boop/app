@@ -159,15 +159,15 @@ export default function Loans() {
                 <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <div><Label>المبلغ الكلي ($)</Label>
-                  <Input type="number" step="0.01" value={form.total_amount} onChange={(e) => setForm({ ...form, total_amount: e.target.value })} required data-testid="input-loan-total" />
+                <div><Label>المبلغ الكلي ($) - اختياري</Label>
+                  <Input type="number" step="0.01" value={form.total_amount} onChange={(e) => setForm({ ...form, total_amount: e.target.value })} data-testid="input-loan-total" />
                 </div>
                 <div><Label>القسط الشهري ($) - اختياري</Label>
                   <Input type="number" step="0.01" value={form.monthly_installment} onChange={(e) => setForm({ ...form, monthly_installment: e.target.value })} placeholder="اتركه فارغاً للسداد المرن" data-testid="input-loan-installment" />
                 </div>
               </div>
-              <div><Label>تاريخ بدء القرض</Label>
-                <Input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} required data-testid="input-loan-startdate" />
+              <div><Label>تاريخ بدء القرض - اختياري</Label>
+                <Input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} data-testid="input-loan-startdate" />
               </div>
               <div><Label>المسدد سابقاً ($) - للقروض القديمة فقط</Label>
                 <Input type="number" step="0.01" value={form.already_paid} onChange={(e) => setForm({ ...form, already_paid: e.target.value })} placeholder="اتركه فارغاً للقروض الجديدة" data-testid="input-loan-already-paid" />

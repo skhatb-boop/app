@@ -84,9 +84,9 @@ class ContributionEdit(BaseModel):
 class LoanCreate(BaseModel):
     borrower_name: str
     phone: Optional[str] = ""
-    total_amount: float
+    total_amount: Optional[float] = 0
     monthly_installment: Optional[float] = 0
-    start_date: str  # ISO
+    start_date: Optional[str] = None
     notes: Optional[str] = ""
     contributor_id: Optional[str] = None
     already_paid: Optional[float] = 0
@@ -419,9 +419,9 @@ async def create_loan(payload: LoanCreate, user=Depends(get_current_user)):
         "loan_id": lid,
         "borrower_name": payload.borrower_name,
         "phone": payload.phone or "",
-        "total_amount": float(payload.total_amount),
-        "monthly_installment": float(payload.monthly_installment),
-        "start_date": payload.start_date,
+        "total_amount": float(payload.total_amount or 0),
+        "monthly_installment": float(payload.monthly_installment or 0),
+        "start_date": payload.start_date or now_iso(),
         "notes": payload.notes or "",
         "contributor_id": payload.contributor_id or None,
         "payments": ([{
