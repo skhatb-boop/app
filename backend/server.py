@@ -85,11 +85,11 @@ class LoanCreate(BaseModel):
     borrower_name: str
     phone: Optional[str] = ""
     total_amount: float
-    monthly_installment: float
+    monthly_installment: Optional[float] = 0
     start_date: str  # ISO
     notes: Optional[str] = ""
     contributor_id: Optional[str] = None
-    already_paid: Optional[float] = 0  # مدفوعات سابقة (للقروض القديمة)
+    already_paid: Optional[float] = 0
 
 
 class LoanUpdate(BaseModel):
@@ -441,9 +441,17 @@ async def create_loan(payload: LoanCreate, user=Depends(get_current_user)):
 
 def compute_loan_meta(loan: dict):
     total = float(loan.get("total_amount", 0))
-    installment = float(loan.get("monthly_installment", 0)) or 1
+    installment = float(loan.get("monthly_installment", 0))
     paid = sum(float(p.get("amount", 0)) for p in loan.get("payments", []))
     remaining = max(total - paid, 0)
+    # If no installment defined, skip late calculation
+    if installment <= 0:
+        status = "closed" if remaining <= 0.0001 else "active"
+        return {
+            "paid_amount": round(paid, 2), "remaining_amount": round(remaining, 2),
+            "total_months": 0, "months_elapsed": 0, "months_paid_equiv": 0,
+            "expected_paid": 0, "late_amount": 0, "is_late": False, "status": status,
+        }
     total_months = max(int((total + installment - 0.0001) // installment), 1)
     months_paid_equiv = paid / installment if installment else 0
     # months elapsed since start

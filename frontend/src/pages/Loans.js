@@ -162,8 +162,8 @@ export default function Loans() {
                 <div><Label>المبلغ الكلي ($)</Label>
                   <Input type="number" step="0.01" value={form.total_amount} onChange={(e) => setForm({ ...form, total_amount: e.target.value })} required data-testid="input-loan-total" />
                 </div>
-                <div><Label>القسط الشهري ($)</Label>
-                  <Input type="number" step="0.01" value={form.monthly_installment} onChange={(e) => setForm({ ...form, monthly_installment: e.target.value })} required data-testid="input-loan-installment" />
+                <div><Label>القسط الشهري ($) - اختياري</Label>
+                  <Input type="number" step="0.01" value={form.monthly_installment} onChange={(e) => setForm({ ...form, monthly_installment: e.target.value })} placeholder="اتركه فارغاً للسداد المرن" data-testid="input-loan-installment" />
                 </div>
               </div>
               <div><Label>تاريخ بدء القرض</Label>
